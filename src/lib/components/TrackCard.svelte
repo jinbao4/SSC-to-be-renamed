@@ -18,7 +18,7 @@
 	<span class="relative block w-full">
 		<Artwork src={track.artwork} class="w-full rounded-lg" />
 		<span
-			class="bg-primary text-primary-foreground absolute right-2 bottom-2 grid size-11 translate-y-2 place-items-center rounded-full opacity-0 shadow-lg transition duration-300 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100"
+			class="bg-primary text-primary-foreground absolute right-2 bottom-2 grid size-11 translate-y-2 place-items-center rounded-xl opacity-0 shadow-lg transition duration-300 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100"
 			aria-hidden="true"
 		>
 			<Play class="size-5 translate-x-px fill-current" />

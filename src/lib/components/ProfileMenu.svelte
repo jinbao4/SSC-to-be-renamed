@@ -19,10 +19,10 @@
 
 <Menu.Root>
 	<Menu.Trigger aria-label="Profile and settings" title="Profile and settings"
-		class="bg-card focus-visible:ring-ring relative rounded-full p-1 transition hover:scale-105 focus-visible:ring-2">
+		class="focus-visible:ring-ring/50 relative rounded-lg outline-none transition duration-200 hover:brightness-125 focus-visible:ring-3 active:scale-95">
 		<ProfileAvatar />
 		{#if player.signedIn}
-			<span class="bg-primary border-card absolute right-0.5 bottom-0.5 size-3 rounded-full border-2"></span>
+			<span class="bg-primary border-sidebar absolute -right-1 -bottom-1 size-3 rounded-full border-2"></span>
 		{/if}
 	</Menu.Trigger>
 	<Menu.Content align="end" sideOffset={8} class="w-60 rounded-xl p-1.5 shadow-xl">

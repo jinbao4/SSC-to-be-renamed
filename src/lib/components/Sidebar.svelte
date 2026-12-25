@@ -37,7 +37,7 @@
 		{#if spotifyData.libraryError}
 			<div role="status" class="text-muted-foreground p-2 text-sm">
 				<p>{spotifyData.libraryError}</p>
-				<Button variant="secondary" size="sm" class="mt-2 rounded-full" onclick={() => spotifyData.refresh()}>
+				<Button variant="secondary" size="sm" class="mt-2" onclick={() => spotifyData.refresh()}>
 					Retry
 				</Button>
 			</div>

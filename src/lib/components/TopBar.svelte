@@ -39,7 +39,7 @@
 			label="Home"
 			href="/"
 			aria-current={page.url.pathname === "/" ? "page" : undefined}
-			class="bg-secondary aria-[current=page]:text-foreground size-11"
+			class="bg-secondary aria-[current=page]:text-foreground size-11 rounded-xl"
 		>
 			<House class="size-5" />
 		</IconButton>
@@ -49,7 +49,7 @@
 				event.preventDefault();
 				openSearch();
 			}}
-			class="bg-secondary focus-within:ring-ring/60 flex h-11 min-w-0 flex-1 items-center gap-3 rounded-full pr-1.5 pl-4 ring-2 ring-transparent transition duration-200"
+			class="bg-secondary focus-within:ring-ring/60 flex h-11 min-w-0 flex-1 items-center gap-3 rounded-xl pr-1.5 pl-4 ring-2 ring-transparent transition duration-200"
 		>
 			<Search class="text-muted-foreground size-5 shrink-0" />
 			<input
@@ -75,7 +75,7 @@
 	<div class="flex items-center justify-end gap-2">
 		<ThemeMenu />
 		{#if !player.signedIn}
-			<Button class="hover:bg-primary-active rounded-full px-4" onclick={() => run(signIn)}>
+			<Button size="lg" class="hover:bg-primary-active px-4" onclick={() => run(signIn)}>
 				<LogIn />Sign in
 			</Button>
 		{/if}

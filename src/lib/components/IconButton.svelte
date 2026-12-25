@@ -16,7 +16,7 @@
 				aria-label={label}
 				{...mergeProps(props, rest)}
 				class={cn(
-					"text-muted-foreground aria-pressed:text-primary rounded-full transition duration-200 active:scale-95",
+					"text-muted-foreground aria-pressed:text-primary transition duration-200 active:scale-95",
 					className,
 				)}
 			>

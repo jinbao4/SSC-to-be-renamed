@@ -5,7 +5,7 @@
 	const profile = $derived(spotifyData.profile);
 </script>
 
-<span class="bg-secondary text-foreground relative grid shrink-0 place-items-center overflow-hidden rounded-full font-semibold {size}">
+<span class="bg-secondary text-foreground relative grid shrink-0 place-items-center overflow-hidden rounded-lg font-semibold {size}">
 	{#if profile?.name}
 		{Array.from(profile.name)[0]?.toUpperCase()}
 	{:else}

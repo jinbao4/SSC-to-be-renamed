@@ -51,7 +51,7 @@
 	<p class="text-muted-foreground">Sign in to Spotify to open this playlist.</p>
 {:else if error}
 	<p role="alert">{error}</p>
-	<Button variant="secondary" class="mt-4 rounded-full px-4" onclick={() => attempt++}>Retry</Button>
+	<Button variant="secondary" class="mt-4 px-4" onclick={() => attempt++}>Retry</Button>
 {:else if !playlist}
 	<div role="status" aria-label="Loading playlist">
 		<div class="flex items-end gap-5">
@@ -83,7 +83,7 @@
 			</div>
 		</header>
 		{#if tracks.length}
-			<button class="bg-primary text-primary-foreground hover:bg-primary-active focus-visible:ring-ring/50 my-5 grid size-13 place-items-center rounded-full transition duration-200 outline-none hover:scale-105 focus-visible:ring-3 active:scale-95"
+			<button class="bg-primary text-primary-foreground hover:bg-primary-active focus-visible:ring-ring/50 my-5 grid size-13 place-items-center rounded-xl transition duration-200 outline-none hover:scale-105 focus-visible:ring-3 active:scale-95"
 				{@attach prepareTrack(current ? undefined : tracks[0])}
 				aria-label={playing ? "Pause playlist" : "Play playlist"} onclick={() => select()}>
 				{#if playing}<Pause fill="currentColor" />{:else}<Play fill="currentColor" />{/if}

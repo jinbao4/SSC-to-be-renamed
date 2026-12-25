@@ -43,7 +43,7 @@
 {#if preferences.values.showMixes && spotifyData.mixesError}
 	<div class="text-muted-foreground mt-8 flex items-center gap-4 text-sm">
 		<p role="status">Couldn’t load Daily Mixes. {spotifyData.mixesError}</p>
-		<Button variant="secondary" size="sm" class="rounded-full" onclick={() => spotifyData.refresh()}>Retry</Button>
+		<Button variant="secondary" size="sm" onclick={() => spotifyData.refresh()}>Retry</Button>
 	</div>
 {/if}
 

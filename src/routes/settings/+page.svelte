@@ -14,7 +14,7 @@
 	const card = "bg-card divide-border divide-y rounded-xl px-4 @lg:px-5";
 	const row = "flex items-center justify-between gap-4 py-4";
 	const hint = "text-muted-foreground mt-1 text-sm leading-5";
-	const tab = "inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors hover:bg-accent aria-[current=page]:bg-foreground aria-[current=page]:text-background";
+	const tab = "inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:bg-accent aria-[current=page]:bg-foreground aria-[current=page]:text-background";
 
 	async function account() {
 		try {
@@ -33,9 +33,9 @@
 			<p id={name} class={hint}>{detail}</p>
 		</div>
 		<button role="switch" aria-checked={preferences.values[name]} aria-label={label} aria-describedby={name}
-			class="bg-muted-foreground/50 aria-checked:bg-primary focus-visible:ring-ring group flex h-6 w-11 shrink-0 items-center rounded-full p-1 transition-colors focus-visible:ring-2"
+			class="bg-muted-foreground/50 aria-checked:bg-primary focus-visible:ring-ring group flex h-6 w-11 shrink-0 items-center rounded-md p-1 transition-colors focus-visible:ring-2"
 			onclick={() => preferences.toggle(name)}>
-			<span class="size-4 rounded-full bg-white shadow transition-transform group-aria-checked:translate-x-5 group-aria-checked:bg-primary-foreground"></span>
+			<span class="size-4 rounded-[5px] bg-white shadow transition-transform group-aria-checked:translate-x-5 group-aria-checked:bg-primary-foreground"></span>
 		</button>
 	</div>
 {/snippet}
@@ -59,7 +59,7 @@
 					<p class="truncate text-xl font-semibold">{spotifyData.profile?.name ?? (player.signedIn ? "Spotify account" : "Guest")}</p>
 					<p class={hint}>{player.signedIn ? "Connected to Spotify" : "Signed out"}</p>
 				</div>
-				<Button variant="secondary" class="rounded-full" onclick={account}>
+				<Button variant="secondary" onclick={account}>
 					{#if player.signedIn}Manage account <ArrowUpRight />{:else}Sign in to Spotify{/if}
 				</Button>
 			</div>
@@ -77,7 +77,7 @@
 						<p class="text-sm font-medium">Refresh library</p>
 						<p class={hint} aria-live="polite">{spotifyData.loading ? "Refreshing…" : `${spotifyData.library.length} playlists · ${spotifyData.dailyMixes.length} Daily Mixes`}</p>
 					</div>
-					<Button variant="secondary" size="sm" class="rounded-full" disabled={spotifyData.loading} onclick={() => spotifyData.refresh()}>
+					<Button variant="secondary" size="sm" disabled={spotifyData.loading} onclick={() => spotifyData.refresh()}>
 						<RefreshCw class={spotifyData.loading ? "animate-spin" : ""} />Refresh
 					</Button>
 				</div>

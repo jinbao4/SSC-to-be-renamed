@@ -28,12 +28,12 @@
 	<DropdownMenu.RadioItem value={theme.name} class="gap-2.5 py-1.5">
 		<!-- SSC's own colours live in app.css, so its swatch repeats them. -->
 		<span
-			class="border-foreground/20 grid size-5 shrink-0 place-items-center rounded-full border"
+			class="border-foreground/20 grid size-5 shrink-0 place-items-center rounded-md border"
 			style:background={theme.colors.main ?? "#121212"}
 			aria-hidden="true"
 		>
 			<span
-				class="size-2 rounded-full"
+				class="size-2 rounded-[3px]"
 				style:background={theme.colors.button ?? theme.colors.accent ?? theme.colors.text ?? "#1ed760"}
 			></span>
 		</span>
@@ -46,7 +46,7 @@
 <DropdownMenu.Root>
 	<DropdownMenu.Trigger>
 		{#snippet child({ props })}
-			<IconButton label="Theme" {...props}><Palette /></IconButton>
+			<IconButton label="Theme" size="icon-lg" {...props}><Palette /></IconButton>
 		{/snippet}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end" class="w-60 outline-none">
