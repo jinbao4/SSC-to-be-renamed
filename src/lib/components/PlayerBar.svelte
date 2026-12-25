@@ -1,44 +1,141 @@
 <script lang="ts">
-	import { Pause, Play, Volume2 } from "@lucide/svelte";
-	import { Button } from "$lib/components/ui/button";
+	import { goto } from "$app/navigation";
+	import { page } from "$app/state";
+	import {
+		LoaderCircle,
+		MicVocal,
+		PanelRight,
+		Pause,
+		Play,
+		Repeat,
+		Shuffle,
+		SkipBack,
+		SkipForward,
+		Volume2,
+		VolumeX,
+	} from "@lucide/svelte";
+	import { prepareTrack } from "$lib/actions";
+	import Artwork from "$lib/components/Artwork.svelte";
+	import IconButton from "$lib/components/IconButton.svelte";
+	import { Slider } from "$lib/components/ui/slider";
 	import { formatTime } from "$lib/lrc";
 	import { player } from "$lib/player.svelte";
+	import { ui } from "$lib/ui.svelte";
 
 	const now = $derived(player.now);
 	const off = $derived(!now);
+
+	// The slider builds one entry per step, so it works in whole seconds.
+	// While dragging it follows the pointer, and seeks on release.
+	let dragging = $state<number | null>(null);
+	const length = $derived(Math.max(1, Math.floor((now?.track.durationMs ?? 0) / 1000)));
+	const seconds = $derived(dragging ?? Math.min(length, Math.floor(player.positionMs / 1000)));
+
+	function seek(value: number) {
+		dragging = null;
+		player.positionMs = value * 1000;
+		player.send({ action: "seek", value: value * 1000 });
+	}
+
+	const volume = $derived(Math.round(now?.volume ?? 50));
+	let unmuted = 50;
+
+	function toggleMute() {
+		if (volume) unmuted = volume;
+		player.send({ action: "volume", value: volume ? 0 : unmuted });
+	}
+
+	const onLyrics = $derived(page.url.pathname === "/lyrics");
 </script>
 
-<footer class="bg-card grid grid-cols-[1fr_minmax(0,2fr)_1fr] items-center gap-4 border-t px-4 py-3">
+<footer class="bg-player grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)] items-center gap-4 px-4 py-3">
 	<div class="flex min-w-0 items-center gap-3">
-		{#if now?.track.artwork}
-			<img src={now.track.artwork} alt="" class="size-12 rounded" />
+		{#if now}
+			<Artwork src={now.track.artwork} class="size-14" />
+			<div class="min-w-0">
+				<p class="truncate text-sm font-medium">{now.track.title}</p>
+				<p class="text-muted-foreground truncate text-xs">{now.track.artist}</p>
+			</div>
 		{/if}
-		<div class="min-w-0 text-sm">
-			<p class="truncate font-medium">{now?.track.title ?? "Nothing playing"}</p>
-			<p class="text-muted-foreground truncate">{now?.track.artist ?? ""}</p>
-		</div>
 	</div>
 
-	<div class="flex flex-col items-center gap-1">
-		<div class="flex items-center gap-1">
-			<Button size="icon" aria-label={now?.playing ? "Pause" : "Play"} disabled={off}
-				onclick={() => player.send({ action: "toggle" })}>
-				{#if now?.playing}<Pause />{:else}<Play />{/if}
-			</Button>
+	<div class="mx-auto flex w-full max-w-xl flex-col items-center gap-1">
+		<div class="flex items-center gap-2">
+			<IconButton
+				label="Shuffle"
+				disabled={!player.playlistUri}
+				aria-pressed={player.shuffle}
+				onclick={() => player.toggleShuffle()}><Shuffle /></IconButton
+			>
+			<IconButton
+				label="Previous"
+				{@attach prepareTrack(player.adjacent(-1))}
+				disabled={!player.canPrevious}
+				onclick={() => player.step(-1)}><SkipBack class="size-5 fill-current" /></IconButton
+			>
+			<IconButton
+				label={player.buffering ? "Pause while buffering" : now?.playing ? "Pause" : "Play"}
+				variant="default"
+				disabled={off}
+				class="bg-foreground text-background hover:bg-foreground mx-1 size-9 hover:scale-105"
+				onclick={() => player.send({ action: "toggle" })}
+			>
+				{#if player.buffering}<LoaderCircle class="size-5 animate-spin" />
+				{:else if now?.playing}<Pause class="size-5 fill-current" />
+				{:else}<Play class="size-5 translate-x-px fill-current" />{/if}
+			</IconButton>
+			<IconButton
+				label="Next"
+				{@attach prepareTrack(player.adjacent(1))}
+				disabled={!player.canNext}
+				onclick={() => player.step(1)}><SkipForward class="size-5 fill-current" /></IconButton
+			>
+			<IconButton
+				label="Repeat"
+				disabled={!player.playlistUri}
+				aria-pressed={player.repeat}
+				onclick={() => player.toggleRepeat()}><Repeat /></IconButton
+			>
 		</div>
 		<div class="text-muted-foreground flex w-full items-center gap-2 text-xs tabular-nums">
-			<span>{formatTime(player.positionMs)}</span>
-			<input type="range" aria-label="Position" class="accent-primary min-w-0 flex-1" disabled={off}
-				min="0" max={now?.track.durationMs ?? 1} value={player.positionMs}
-				onchange={(e) => player.send({ action: "seek", value: e.currentTarget.valueAsNumber })} />
-			<span>{formatTime(now?.track.durationMs ?? 0)}</span>
+			<span class="w-10 text-right">{formatTime(seconds * 1000)}</span>
+			<Slider
+				type="single"
+				aria-label="Seek"
+				aria-valuetext={formatTime(seconds * 1000)}
+				class="py-1.5"
+				disabled={off}
+				max={length}
+				value={seconds}
+				onValueChange={(value: number) => (dragging = value)}
+				onValueCommit={seek}
+			/>
+			<span class="w-10">{formatTime(now?.track.durationMs ?? 0)}</span>
 		</div>
 	</div>
 
-	<label class="flex items-center justify-end gap-2">
-		<Volume2 class="text-muted-foreground size-4" />
-		<input type="range" aria-label="Volume" class="accent-primary w-24" disabled={off}
-			min="0" max="100" value={now?.volume ?? 0}
-			onchange={(e) => player.send({ action: "volume", value: e.currentTarget.valueAsNumber })} />
-	</label>
+	<div class="flex items-center justify-end gap-1">
+		<IconButton
+			label="Lyrics"
+			aria-pressed={onLyrics}
+			onclick={() => (onLyrics ? history.back() : goto("/lyrics"))}><MicVocal /></IconButton
+		>
+		<IconButton
+			label="Now playing view"
+			aria-pressed={ui.nowPlayingOpen}
+			onclick={() => (ui.nowPlayingOpen = !ui.nowPlayingOpen)}><PanelRight /></IconButton
+		>
+		<IconButton label={volume ? "Mute" : "Unmute"} disabled={off} onclick={toggleMute}>
+			{#if volume}<Volume2 />{:else}<VolumeX />{/if}
+		</IconButton>
+		<Slider
+			type="single"
+			aria-label="Volume"
+			class="w-24 py-1.5"
+			disabled={off}
+			max={100}
+			value={volume}
+			onValueChange={(value: number) => player.send({ action: "volume", value })}
+		/>
+	</div>
 </footer>

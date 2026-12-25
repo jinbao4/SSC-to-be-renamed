@@ -1,11 +1,15 @@
 <script lang="ts">
 	import { errorText, search } from "$lib/api";
-	import { Input } from "$lib/components/ui/input";
+	import { playTrack, prepareTrack } from "$lib/actions";
+	import Artwork from "$lib/components/Artwork.svelte";
+	import { Skeleton } from "$lib/components/ui/skeleton";
 	import { formatTime } from "$lib/lrc";
 	import { player } from "$lib/player.svelte";
 	import type { Track } from "$lib/types";
+	import { ui } from "$lib/ui.svelte";
 
-	let query = $state("");
+	// Typed in the top bar.
+	const query = $derived(ui.query);
 	let results = $state<Track[] | null>(null);
 	let error = $state<string | null>(null);
 	let loading = $state(false);
@@ -20,7 +24,9 @@
 		error = null;
 		search(q)
 			.then((r) => {
-				if (mine === seq) results = r;
+				if (mine !== seq || q !== query.trim()) return;
+				results = r;
+				player.prepare(r[0]);
 			})
 			.catch((e) => {
 				if (mine !== seq) return;
@@ -50,32 +56,38 @@
 
 <h1 class="text-3xl font-bold tracking-tight">Search</h1>
 
-<div class="mt-4 max-w-xl">
-	<Input bind:value={query} placeholder="What do you want to listen to?" aria-label="Search" />
-</div>
-
 {#if !player.signedIn}
 	<p class="text-muted-foreground mt-6 text-sm">Sign in to Spotify to search.</p>
 {:else if error}
 	<p role="alert" class="text-destructive mt-6 text-sm">{error}</p>
-{:else if query.trim() && loading && !results}
-	<p class="text-muted-foreground mt-6 text-sm">Searching…</p>
-{:else if results?.length === 0}
+{:else if !query.trim()}
+	<p class="text-muted-foreground mt-6 text-sm">Type a song or artist in the search bar above.</p>
+{:else if !results}
+	<div class="mt-6" role="status" aria-label="Searching">
+		{#each { length: 8 }, i (i)}
+			<div class="flex items-center gap-3 p-2">
+				<Skeleton class="size-11" />
+				<div class="flex-1 space-y-2"><Skeleton class="h-3 w-1/3" /><Skeleton class="h-2.5 w-1/5" /></div>
+			</div>
+		{/each}
+	</div>
+{:else if !results.length}
 	<p class="text-muted-foreground mt-6 text-sm">No songs found.</p>
-{:else if results}
-	<ul class="mt-6 max-w-2xl">
+{:else}
+	<ul class="-mx-2 mt-6 transition-opacity duration-200 {loading ? 'opacity-60' : ''}">
 		{#each results as track (track.uri)}
 			<li>
 				<button
-					class="hover:bg-white/5 flex w-full items-center gap-3 rounded-md p-2 text-left text-sm"
-					onclick={() => player.play(track)}
+					class="hover:bg-accent focus-visible:ring-ring/50 flex w-full items-center gap-3 rounded-lg p-2 text-left text-sm transition-colors duration-200 outline-none focus-visible:ring-3"
+					{@attach prepareTrack(track)}
+					onclick={() => playTrack(track)}
 				>
-					{#if track.artwork}
-						<img src={track.artwork} alt="" class="size-10 rounded" />
-					{/if}
+					<Artwork src={track.artwork} class="size-11" />
 					<span class="min-w-0 flex-1">
-						<span class="block truncate font-medium">{track.title}</span>
-						<span class="text-muted-foreground block truncate">{track.artist}</span>
+						<span class="block truncate font-medium {player.now?.track.uri === track.uri ? 'text-primary' : ''}">
+							{track.title}
+						</span>
+						<span class="text-muted-foreground block truncate">{track.artist}{track.album ? ` · ${track.album}` : ""}</span>
 					</span>
 					<span class="text-muted-foreground tabular-nums">{formatTime(track.durationMs)}</span>
 				</button>

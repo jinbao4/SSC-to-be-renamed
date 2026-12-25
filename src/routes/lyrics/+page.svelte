@@ -42,9 +42,9 @@
 {:else if loading}
 	<p class="text-muted-foreground">Loading lyrics…</p>
 {:else if lines.length}
-	<div bind:this={list} class="flex flex-col gap-4 text-2xl font-semibold">
+	<div bind:this={list} class="mx-auto flex max-w-3xl flex-col gap-5 py-[20vh] text-3xl font-bold tracking-tight">
 		{#each lines as line, i (i)}
-			<button class="text-left transition-colors {i === active ? '' : 'text-muted-foreground'}"
+			<button class="hover:text-foreground focus-visible:ring-ring/50 rounded-md text-left transition-colors duration-300 outline-none focus-visible:ring-3 {i === active ? '' : 'text-muted-foreground/60'}"
 				onclick={() => player.send({ action: "seek", value: line.timeMs })}>{line.text || "♪"}</button>
 		{/each}
 	</div>

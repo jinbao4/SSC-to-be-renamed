@@ -1,80 +1,72 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { House, LogIn, LogOut, MicVocal, Search } from "@lucide/svelte";
-	import { errorText, signIn, signOut } from "$lib/api";
+	import { Library, Trash2 } from "@lucide/svelte";
+	import { playTrack, prepareTrack } from "$lib/actions";
+	import Artwork from "$lib/components/Artwork.svelte";
+	import IconButton from "$lib/components/IconButton.svelte";
+	import { Button } from "$lib/components/ui/button";
+	import { Skeleton } from "$lib/components/ui/skeleton";
 	import { player } from "$lib/player.svelte";
+	import { recents } from "$lib/recents.svelte";
+	import { spotifyData } from "$lib/spotifyData.svelte";
 
-	let authError = $state("");
-	const links = [
-		{ href: "/", label: "Home", icon: House },
-		{ href: "/search", label: "Search", icon: Search },
-		{ href: "/lyrics", label: "Lyrics", icon: MicVocal },
-	];
-
-	async function login() {
-		authError = "";
-		try {
-			await signIn();
-		} catch (error) {
-			authError = errorText(error);
-		}
-	}
-
-	async function logout() {
-		authError = "";
-		try {
-			await signOut();
-		} catch (error) {
-			authError = errorText(error);
-		}
-	}
+	const row =
+		"hover:bg-accent aria-[current=page]:bg-muted focus-visible:ring-ring/50 flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors duration-200 outline-none focus-visible:ring-3";
+	const openUri = $derived(page.url.pathname === "/playlist" ? page.url.searchParams.get("uri") : null);
 </script>
 
-<nav class="bg-sidebar flex w-60 shrink-0 flex-col gap-4 p-3 text-sidebar-foreground">
-	<p class="text-primary px-3 pt-2 text-2xl font-bold tracking-tight">SSC</p>
+{#snippet item(image: string | null, title: string, subtitle: string, active: boolean)}
+	<Artwork src={image} class="size-11" />
+	<span class="min-w-0">
+		<span class="block truncate text-sm font-medium {active ? 'text-primary' : ''}">{title}</span>
+		<span class="text-muted-foreground block truncate text-xs">{subtitle}</span>
+	</span>
+{/snippet}
 
-	<div class="flex flex-col gap-1">
-		{#each links as { href, label, icon: Icon } (href)}
-			<a
-				{href}
-				aria-current={page.url.pathname === href ? "page" : undefined}
-				class="flex items-center gap-4 rounded-md px-3 py-2 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:text-foreground"
-			>
-				<Icon class="size-5" />{label}
-			</a>
-		{/each}
+<nav aria-label="Your Library" class="bg-background flex w-60 shrink-0 flex-col overflow-hidden rounded-xl">
+	<div class="flex h-14 items-center justify-between pr-2 pl-4">
+		<h2 class="flex items-center gap-2.5 text-sm font-semibold">
+			<Library class="text-muted-foreground size-5" />Your Library
+		</h2>
+		{#if !spotifyData.library.length && recents.items.length}
+			<IconButton label="Clear library" onclick={() => recents.clear()}><Trash2 /></IconButton>
+		{/if}
 	</div>
 
-	<div class="mt-auto flex flex-col gap-2 border-t border-white/10 pt-3">
-		<!-- Signed-in status: reflects whether SSC holds a usable identity. -->
-		<div class="flex items-center gap-2 px-3 py-1 text-sm">
-			<span
-				class="size-2.5 rounded-full {player.signedIn ? 'bg-primary' : 'bg-muted-foreground/50'}"
-				aria-hidden="true"
-			></span>
-			<span class={player.signedIn ? "font-medium text-foreground" : "text-muted-foreground"}>
-				{player.signedIn ? "Signed in to Spotify" : "Not signed in"}
-			</span>
-		</div>
-
-		{#if player.signedIn}
-			<button
-				class="flex items-center gap-3 rounded-full px-3 py-2 text-left text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
-				onclick={logout}
-			>
-				<LogOut class="size-4" />Sign out
-			</button>
-		{:else}
-			<button
-				class="bg-primary text-primary-foreground flex items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold transition-transform hover:scale-[1.02]"
-				onclick={login}
-			>
-				<LogIn class="size-4" />Sign in to Spotify
-			</button>
+	<div class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+		{#if spotifyData.libraryError}
+			<div role="status" class="text-muted-foreground p-2 text-sm">
+				<p>{spotifyData.libraryError}</p>
+				<Button variant="secondary" size="sm" class="mt-2 rounded-full" onclick={() => spotifyData.refresh()}>
+					Retry
+				</Button>
+			</div>
 		{/if}
-
-		{#if authError}
-			<p role="alert" class="text-destructive px-3 text-xs">{authError}</p>
+		{#if spotifyData.library.length}
+			{#each spotifyData.library as pl (pl.uri)}
+				<a
+					href={`/playlist?uri=${encodeURIComponent(pl.uri)}`}
+					aria-current={openUri === pl.uri ? "page" : undefined}
+					class={row}
+				>
+					{@render item(pl.image, pl.name, "Playlist", player.playlistUri === pl.uri)}
+				</a>
+			{/each}
+		{:else if spotifyData.loading}
+			{#each { length: 7 }, i (i)}
+				<div class="flex items-center gap-3 p-2">
+					<Skeleton class="size-11 shrink-0" />
+					<div class="flex-1 space-y-2"><Skeleton class="h-3 w-3/4" /><Skeleton class="h-2.5 w-1/2" /></div>
+				</div>
+			{/each}
+		{:else if recents.items.length}
+			{#each recents.items as track (track.uri)}
+				<button class={row} {@attach prepareTrack(track)} onclick={() => playTrack(track)}>
+					{@render item(track.artwork, track.title, track.artist, player.now?.track.uri === track.uri)}
+				</button>
+			{/each}
+		{:else}
+			<p class="text-muted-foreground p-2 text-sm">Songs you play show up here.</p>
 		{/if}
 	</div>
 </nav>

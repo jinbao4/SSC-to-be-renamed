@@ -1,0 +1,123 @@
+<script lang="ts">
+	import { page } from "$app/state";
+	import { Clock3, Pause, Play, Volume2 } from "@lucide/svelte";
+	import { prepareTrack } from "$lib/actions";
+	import { errorText, playlistTracks } from "$lib/api";
+	import Artwork from "$lib/components/Artwork.svelte";
+	import { Button } from "$lib/components/ui/button";
+	import { Skeleton } from "$lib/components/ui/skeleton";
+	import { formatTime } from "$lib/lrc";
+	import { player } from "$lib/player.svelte";
+	import type { Playlist, Track } from "$lib/types";
+
+	const uri = $derived(page.url.searchParams.get("uri") ?? "");
+	const current = $derived(!!uri && player.playlistUri === uri);
+	const playing = $derived(current && (player.now?.playing || player.buffering));
+	let playlist = $state<Playlist | null>(null);
+	let tracks = $state.raw<Track[]>([]);
+	const selectedIndex = $derived(current && tracks[player.index]?.uri === player.now?.track.uri ? player.index : -1);
+	let error = $state("");
+	let attempt = $state(0);
+
+	$effect(() => {
+		attempt;
+		playlist = null;
+		tracks = [];
+		error = "";
+		if (!player.signedIn) return;
+		let active = true;
+		playlistTracks(uri).then((result) => {
+			if (!active) return;
+			playlist = result.playlist;
+			tracks = result.tracks;
+			if (!current) player.prepare(result.tracks[0]);
+		}).catch((e) => {
+			if (active) error = errorText(e);
+		});
+		return () => { active = false; };
+	});
+
+	function select(index?: number) {
+		if (current && (index === undefined || selectedIndex === index)) {
+			player.send({ action: "toggle" });
+		} else {
+			void player.playList(uri, tracks, index);
+		}
+	}
+</script>
+
+{#if !player.signedIn}
+	<p class="text-muted-foreground">Sign in to Spotify to open this playlist.</p>
+{:else if error}
+	<p role="alert">{error}</p>
+	<Button variant="secondary" class="mt-4 rounded-full px-4" onclick={() => attempt++}>Retry</Button>
+{:else if !playlist}
+	<div role="status" aria-label="Loading playlist">
+		<div class="flex items-end gap-5">
+			<Skeleton class="aspect-square w-1/4 max-w-48 rounded-lg" />
+			<div class="flex-1 space-y-3"><Skeleton class="h-10 w-1/2" /><Skeleton class="h-4 w-1/3" /></div>
+		</div>
+		<div class="mt-10">
+			{#each { length: 7 }, i (i)}
+				<div class="flex items-center gap-3 p-2">
+					<Skeleton class="size-10" />
+					<div class="flex-1 space-y-2"><Skeleton class="h-3 w-1/3" /><Skeleton class="h-2.5 w-1/5" /></div>
+				</div>
+			{/each}
+		</div>
+	</div>
+{:else}
+	<div class="@container">
+		<header class="relative -mx-6 -mt-6 flex items-end gap-5 overflow-hidden p-6 pt-12">
+			{#if playlist.image}
+				<img class="absolute inset-0 size-full scale-125 object-cover opacity-45 blur-3xl" src={playlist.image} alt="" />
+			{/if}
+			<div class="from-background to-background/20 absolute inset-0 bg-gradient-to-t"></div>
+			<Artwork src={playlist.image} class="w-1/4 max-w-48 rounded-lg shadow-2xl" />
+			<div class="relative min-w-0">
+				<p class="text-xs font-medium">Playlist</p>
+				<h1 class="my-2 text-2xl font-bold tracking-tight wrap-anywhere @lg:text-4xl @3xl:text-6xl">{playlist.name}</h1>
+				{#if playlist.description}<p class="line-clamp-2 text-foreground/75 text-sm">{playlist.description}</p>{/if}
+				<p class="mt-2 text-sm font-medium">{tracks.length} {tracks.length === 1 ? "song" : "songs"}</p>
+			</div>
+		</header>
+		{#if tracks.length}
+			<button class="bg-primary text-primary-foreground hover:bg-primary-active focus-visible:ring-ring/50 my-5 grid size-13 place-items-center rounded-full transition duration-200 outline-none hover:scale-105 focus-visible:ring-3 active:scale-95"
+				{@attach prepareTrack(current ? undefined : tracks[0])}
+				aria-label={playing ? "Pause playlist" : "Play playlist"} onclick={() => select()}>
+				{#if playing}<Pause fill="currentColor" />{:else}<Play fill="currentColor" />{/if}
+			</button>
+			<div class="text-muted-foreground mb-2 flex items-center gap-3 border-b px-2 pb-2 text-sm">
+				<span class="w-6 text-center">#</span><span class="flex-1">Title</span>
+				<span class="hidden w-1/3 @xl:block">Album</span><Clock3 class="mr-1 ml-5 size-4" aria-label="Duration" />
+			</div>
+			<ol>
+				{#each tracks as track, i}
+					<li>
+						<button class="group flex w-full items-center gap-3 hover:bg-accent focus-visible:ring-ring/50 rounded-lg p-2 text-left text-sm transition-colors duration-200 outline-none focus-visible:ring-3"
+							aria-current={selectedIndex === i ? "true" : undefined}
+							aria-label={`${selectedIndex === i && playing ? "Pause" : "Play"} ${track.title} by ${track.artist}`}
+							{@attach prepareTrack(selectedIndex === i ? undefined : track)}
+							onclick={() => select(i)}>
+							<span class="text-muted-foreground grid w-6 place-items-center tabular-nums group-hover:hidden">
+								{#if selectedIndex === i && playing}<Volume2 class="text-primary size-4" />{:else}{i + 1}{/if}
+							</span>
+							<span class="hidden w-6 place-items-center group-hover:grid">
+								{#if selectedIndex === i && playing}<Pause class="size-4" />{:else}<Play class="size-4" />{/if}
+							</span>
+							<Artwork src={track.artwork} class="size-10" />
+							<span class="min-w-0 flex-1">
+								<span class="block truncate font-medium {selectedIndex === i ? 'text-primary' : ''}">{track.title}</span>
+								<span class="text-muted-foreground block truncate">{track.artist}</span>
+							</span>
+							<span class="text-muted-foreground hidden w-1/3 truncate @xl:block">{track.album}</span>
+							<span class="text-muted-foreground w-10 text-right tabular-nums">{formatTime(track.durationMs)}</span>
+						</button>
+					</li>
+				{/each}
+			</ol>
+		{:else}
+			<p class="text-muted-foreground mt-6">No playable songs in this playlist.</p>
+		{/if}
+	</div>
+{/if}

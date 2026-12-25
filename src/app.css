@@ -40,42 +40,69 @@
 	--sidebar-ring: oklch(0.708 0 0);
 }
 
+/*
+ * Theme colours, named after Spicetify's color.ini keys (`main` -> `--spice-main`).
+ * Everything below derives from these, so a theme only has to override this list.
+ */
 .dark {
-	--background: oklch(0.178 0 0);
-	--foreground: oklch(0.985 0 0);
-	--card: oklch(0.216 0 0);
-	--card-foreground: oklch(0.985 0 0);
-	--popover: oklch(0.216 0 0);
-	--popover-foreground: oklch(0.985 0 0);
-	--primary: oklch(0.723 0.19 145);
-	--primary-foreground: oklch(0.145 0 0);
-	--secondary: oklch(0.269 0 0);
-	--secondary-foreground: oklch(0.985 0 0);
-	--muted: oklch(0.269 0 0);
-	--muted-foreground: oklch(0.708 0 0);
-	--accent: oklch(0.269 0 0);
-	--accent-foreground: oklch(0.985 0 0);
-	--destructive: oklch(0.704 0.191 22.216);
-	--border: oklch(1 0 0 / 10%);
-	--input: oklch(1 0 0 / 15%);
-	--ring: oklch(0.723 0.19 145);
+	--spice-text: #ffffff;
+	--spice-subtext: #b3b3b3;
+	--spice-main: #121212;
+	--spice-main-elevated: #242424;
+	--spice-highlight: #1f1f1f;
+	--spice-highlight-elevated: #2a2a2a;
+	--spice-sidebar: #000000;
+	--spice-player: #000000;
+	--spice-card: #181818;
+	--spice-shadow: #000000;
+	--spice-selected-row: #ffffff;
+	--spice-button: #1ed760;
+	--spice-button-active: #3be477;
+	--spice-button-disabled: #535353;
+	--spice-tab-active: #333333;
+	--spice-notification: #4687d6;
+	--spice-notification-error: #f3727f;
+	--spice-misc: #7f7f7f;
+
+	--background: var(--spice-main);
+	--foreground: var(--spice-text);
+	--card: var(--spice-card);
+	--card-foreground: var(--spice-text);
+	--popover: var(--spice-main-elevated);
+	--popover-foreground: var(--spice-text);
+	--primary: var(--spice-button);
+	--primary-active: var(--spice-button-active);
+	--primary-foreground: var(--spice-main);
+	--secondary: var(--spice-main-elevated);
+	--secondary-foreground: var(--spice-text);
+	--muted: var(--spice-highlight-elevated);
+	--muted-foreground: var(--spice-subtext);
+	--accent: var(--spice-highlight);
+	--accent-foreground: var(--spice-text);
+	--destructive: var(--spice-notification-error);
+	--border: color-mix(in oklab, var(--spice-text) 10%, transparent);
+	--input: color-mix(in oklab, var(--spice-text) 15%, transparent);
+	--ring: var(--spice-button);
 	--chart-1: oklch(0.87 0 0);
 	--chart-2: oklch(0.556 0 0);
 	--chart-3: oklch(0.439 0 0);
 	--chart-4: oklch(0.371 0 0);
 	--chart-5: oklch(0.269 0 0);
-	--sidebar: oklch(0.12 0 0);
-	--sidebar-foreground: oklch(0.985 0 0);
-	--sidebar-primary: oklch(0.723 0.19 145);
-	--sidebar-primary-foreground: oklch(0.985 0 0);
-	--sidebar-accent: oklch(0.269 0 0);
-	--sidebar-accent-foreground: oklch(0.985 0 0);
-	--sidebar-border: oklch(1 0 0 / 10%);
-	--sidebar-ring: oklch(0.723 0.19 145);
+	--player: var(--spice-player);
+	--sidebar: var(--spice-sidebar);
+	--sidebar-foreground: var(--spice-text);
+	--sidebar-primary: var(--spice-button);
+	--sidebar-primary-foreground: var(--spice-main);
+	--sidebar-accent: var(--spice-highlight);
+	--sidebar-accent-foreground: var(--spice-text);
+	--sidebar-border: var(--border);
+	--sidebar-ring: var(--spice-button);
 }
 
 @theme inline {
 	--font-sans: 'Geist Variable', sans-serif;
+	--color-player: var(--player);
+	--color-primary-active: var(--primary-active);
 	--color-sidebar-ring: var(--sidebar-ring);
 	--color-sidebar-border: var(--sidebar-border);
 	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -125,5 +152,35 @@
 	}
 	html {
 		@apply font-sans;
+	}
+}
+
+::-webkit-scrollbar {
+	width: 10px;
+}
+::-webkit-scrollbar-thumb {
+	border: 3px solid transparent;
+	border-radius: 999px;
+	background: color-mix(in oklab, var(--foreground) 25%, transparent) content-box;
+}
+
+/* Only the page area cross-fades on navigation; the shell stays still. */
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation: none;
+}
+::view-transition-old(page),
+::view-transition-new(page) {
+	animation-duration: 180ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after,
+	::view-transition-old(page),
+	::view-transition-new(page) {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
 	}
 }
