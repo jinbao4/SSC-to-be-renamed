@@ -31,3 +31,22 @@ export function formatTime(ms: number): string {
 	const total = Math.max(0, Math.floor(ms / 1000));
 	return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
+
+/**
+ * How many of a line's words have been sung. LRC only times whole lines, so words are
+ * spread over the line by length, at no slower than an easy singing pace.
+ */
+export function sungWords(line: LyricLine, nextMs: number, positionMs: number): number {
+	const words = line.text.split(/\s+/).filter(Boolean);
+	const total = words.join(" ").length + 1;
+	const duration = Math.min((nextMs - line.timeMs) * 0.9, 500 + total * 110);
+	const reached = ((positionMs - line.timeMs) / duration) * total;
+	let start = 0;
+	let sung = 0;
+	for (const word of words) {
+		if (start > reached) break;
+		sung++;
+		start += word.length + 1;
+	}
+	return sung;
+}
