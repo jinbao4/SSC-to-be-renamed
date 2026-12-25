@@ -4,6 +4,7 @@
 	import { untrack } from "svelte";
 	import { X } from "@lucide/svelte";
 	import { errorText, getLyrics } from "$lib/api";
+	import Ambience from "$lib/components/Ambience.svelte";
 	import Artwork from "$lib/components/Artwork.svelte";
 	import IconButton from "$lib/components/IconButton.svelte";
 	import { activeLine, parseLrc } from "$lib/lrc";
@@ -42,7 +43,8 @@
 	});
 </script>
 
-<aside class="bg-background flex w-80 shrink-0 flex-col overflow-hidden rounded-xl">
+<aside class="bg-background relative isolate flex w-80 shrink-0 flex-col overflow-hidden rounded-xl">
+	<Ambience />
 	<div class="flex h-14 shrink-0 items-center justify-between pr-2 pl-4">
 		<p class="truncate text-sm font-semibold">Now playing</p>
 		<IconButton label="Close" onclick={() => (ui.nowPlayingOpen = false)}><X /></IconButton>
@@ -65,7 +67,7 @@
 				>Find other versions</button>
 			</div>
 
-			<div class="bg-card mt-5 rounded-lg p-4">
+			<div class="bg-foreground/5 mt-5 rounded-lg p-4">
 				<p class="mb-3 text-sm font-semibold">Lyrics</p>
 				{#if loading}
 					<p class="text-muted-foreground text-sm">Loading…</p>

@@ -1,13 +1,16 @@
 <script lang="ts">
-	import { FileUp, Palette, Trash2 } from "@lucide/svelte";
+	import { FileUp, LayoutGrid, Palette, Trash2 } from "@lucide/svelte";
+	import { goto } from "$app/navigation";
 	import { toast } from "svelte-sonner";
 	import { errorText } from "$lib/api";
 	import IconButton from "$lib/components/IconButton.svelte";
 	import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+	import { preferences } from "$lib/preferences.svelte";
 	import type { Theme } from "$lib/theme";
-	import { builtIn, themes } from "$lib/themes.svelte";
+	import { builtIn, spicetify, themes } from "$lib/themes.svelte";
 
 	let input = $state<HTMLInputElement>();
+	const community = $derived(spicetify.find((t) => t.name === themes.current));
 	const removable = $derived(themes.imported.some((t) => t.name === themes.current));
 
 	async function importFile() {
@@ -55,6 +58,7 @@
 		<DropdownMenu.RadioGroup value={themes.current} onValueChange={(name) => themes.select(name)}>
 			<DropdownMenu.Label>Themes</DropdownMenu.Label>
 			{#each builtIn as theme (theme.name)}{@render item(theme)}{/each}
+			{#if community}{@render item(community)}{/if}
 			{#if themes.imported.length}
 				<DropdownMenu.Separator />
 				<DropdownMenu.Label>Imported</DropdownMenu.Label>
@@ -62,6 +66,15 @@
 			{/if}
 		</DropdownMenu.RadioGroup>
 		<DropdownMenu.Separator />
+		<DropdownMenu.CheckboxItem
+			class="py-1.5"
+			bind:checked={() => preferences.values.ambience, () => preferences.toggle("ambience")}
+		>
+			Colour ambience
+		</DropdownMenu.CheckboxItem>
+		<DropdownMenu.Item class="py-1.5" onSelect={() => void goto("/themes")}>
+			<LayoutGrid />Browse Spicetify themes
+		</DropdownMenu.Item>
 		<DropdownMenu.Item class="py-1.5" onSelect={() => input?.click()}>
 			<FileUp />Import color.ini…
 		</DropdownMenu.Item>

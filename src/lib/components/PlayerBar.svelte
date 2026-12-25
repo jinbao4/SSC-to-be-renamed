@@ -16,6 +16,7 @@
 		VolumeX,
 	} from "@lucide/svelte";
 	import { prepareTrack } from "$lib/actions";
+	import Ambience from "$lib/components/Ambience.svelte";
 	import Artwork from "$lib/components/Artwork.svelte";
 	import IconButton from "$lib/components/IconButton.svelte";
 	import { Slider } from "$lib/components/ui/slider";
@@ -49,7 +50,8 @@
 	const onLyrics = $derived(page.url.pathname === "/lyrics");
 </script>
 
-<footer class="bg-player grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)] items-center gap-4 px-4 py-3">
+<footer class="bg-player relative isolate grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)] items-center gap-4 px-4 py-3">
+	<Ambience />
 	<div class="flex min-w-0 items-center gap-3">
 		{#if now}
 			<Artwork src={now.track.artwork} class="size-14" />

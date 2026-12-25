@@ -82,6 +82,10 @@
 		<h2 class="mt-6 mb-3 text-lg font-semibold">Appearance</h2>
 		<section class={card}>
 			<SettingRow setting={{ label: "Theme", detail: themes.current }}><ThemeMenu /></SettingRow>
+			<SettingRow setting={{ label: "Spicetify themes", detail: "Pick from the community’s colour schemes." }}>
+				<Button variant="secondary" href="/themes">Browse</Button>
+			</SettingRow>
+			<SettingRow setting={{ preference: "ambience", label: "Colour ambience", detail: "Glow the player with the cover’s colours while a song plays." }} />
 		</section>
 		<h2 class="mt-7 mb-3 text-lg font-semibold">Playback</h2>
 		<section class={card}>

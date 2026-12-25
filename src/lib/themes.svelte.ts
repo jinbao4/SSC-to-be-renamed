@@ -1,3 +1,4 @@
+import schemes from "./spicetify.ini?raw";
 import { parseColorIni, themeVars, type Theme } from "./theme";
 
 const KEY = "ssc:themes";
@@ -76,6 +77,9 @@ notification-error = eb6f92
 `),
 ];
 
+/** Community colour schemes, named "Theme / Scheme". */
+export const spicetify: Theme[] = parseColorIni(schemes);
+
 type Saved = { current: string; imported: Theme[] };
 
 function load(): Saved {
@@ -90,7 +94,7 @@ function load(): Saved {
 
 class Themes {
 	imported = $state.raw<Theme[]>([]);
-	/** Names are unique across built-in and imported themes. */
+	/** The chosen theme's name. */
 	current = $state(DEFAULT.name);
 	#applied: string[] = [];
 
@@ -101,7 +105,7 @@ class Themes {
 	}
 
 	select(name: string) {
-		const theme = [...builtIn, ...this.imported].find((t) => t.name === name) ?? DEFAULT;
+		const theme = [...builtIn, ...spicetify, ...this.imported].find((t) => t.name === name) ?? DEFAULT;
 		this.current = theme.name;
 
 		const { style } = document.documentElement;

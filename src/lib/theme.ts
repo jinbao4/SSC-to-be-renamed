@@ -58,6 +58,23 @@ export function contrast(a: string, b: string): number {
 }
 
 /**
+ * How strongly a cover may tint the now-playing panel and player bar: the most that
+ * still leaves text readable over a pure black or white one.
+ */
+function ambienceOpacity({ text, subtext, main, player }: Colors, light: boolean): number {
+	const covers = ["#000000", light ? "#ffffff" : "#999999"];
+	const readable = (opacity: number) =>
+		[main, player].every((surface) =>
+			covers.every((cover) => {
+				const tinted = mix(surface, cover, opacity);
+				const enough = Math.min(3.5, contrast(subtext, surface) * 0.75);
+				return contrast(text, tinted) >= 4.5 && contrast(subtext, tinted) >= enough;
+			}),
+		);
+	return [0.5, 0.4, 0.3, 0.2].find(readable) ?? 0.15;
+}
+
+/**
  * CSS variables for a theme. Most themes leave some keys out, or pick colours
  * that only work with their own user.css, so gaps and unreadable pairs are filled
  * from the theme's main colours.
@@ -96,6 +113,8 @@ export function themeVars(colors: Colors): Record<string, string> {
 	}
 
 	const vars = Object.fromEntries(Object.entries(full).map(([k, v]) => [`--spice-${k}`, v]));
+	vars["--ambience-opacity"] = String(ambienceOpacity(full, light));
+	vars["--ambience-brightness"] = light ? "1" : "0.6";
 	vars["--primary-foreground"] = contrast(main, button) >= contrast(text, button) ? main : text;
 	return vars;
 }

@@ -60,3 +60,21 @@ test("keeps text readable on awkward themes", () => {
 	// Readable choices are left alone.
 	assert.equal(themeVars({ main: "#121212", text: "#ffffff", sidebar: "#000000", button: "#1ed760" })["--spice-sidebar"], "#000000");
 });
+
+test("tones the cover glow down on themes it would make hard to read", () => {
+	const strong = themeVars({ main: "#121212", text: "#ffffff", subtext: "#b3b3b3", player: "#000000" });
+	assert.ok(Number(strong["--ambience-opacity"]) >= 0.4);
+	const light = themeVars({ main: "#eff1f5", text: "#4c4f69", subtext: "#5c5f77", player: "#dce0e8" });
+	assert.ok(Number(light["--ambience-opacity"]) < 0.4);
+});
+
+test("every bundled Spicetify theme is usable and has its own name", async () => {
+	const themes = parseColorIni(await Bun.file(new URL("../src/lib/spicetify.ini", import.meta.url)).text());
+	assert.ok(themes.length > 100);
+	assert.equal(new Set(themes.map((t) => t.name)).size, themes.length);
+	for (const { name, colors } of themes) {
+		const vars = themeVars(colors);
+		assert.match(name, /^.+ \/ .+$/);
+		assert.ok(contrast(vars["--spice-text"], vars["--spice-main"]) >= 4, name);
+	}
+});

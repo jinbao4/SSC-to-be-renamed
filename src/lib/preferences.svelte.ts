@@ -8,6 +8,7 @@ const defaults = {
 	compactLibrary: false,
 	showLibrary: true,
 	openNowPlaying: false,
+	ambience: true,
 	autoQuality: true,
 	showLocalFiles: false,
 	mediaOverlay: true,
