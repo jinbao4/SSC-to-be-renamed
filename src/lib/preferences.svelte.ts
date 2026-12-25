@@ -26,13 +26,16 @@ export const choices = {
 	equalizer: ["Off", "Bass boost", "Vocals", "Treble boost"],
 } as const;
 
+/** Percent. The normal size is a little under 100 so more fits in the window. */
+export const zoom = { normal: 85, min: 60, max: 140, step: 5 };
+
 export type Preference = keyof typeof defaults;
 export type Choice = keyof typeof choices;
-type Values = typeof defaults & { [K in Choice]: (typeof choices)[K][number] };
+type Values = typeof defaults & { zoom: number } & { [K in Choice]: (typeof choices)[K][number] };
 export type Quality = Values["quality"];
 
 function load() {
-	const values: Values = { ...defaults, quality: "Automatic", level: "Normal", startup: "No", equalizer: "Off" };
+	const values: Values = { ...defaults, zoom: zoom.normal, quality: "Automatic", level: "Normal", startup: "No", equalizer: "Off" };
 	try {
 		const stored = JSON.parse(localStorage.getItem(key) ?? "{}");
 		for (const name of Object.keys(defaults) as Preference[]) {
@@ -43,6 +46,7 @@ function load() {
 				Object.assign(values, { [name]: stored[name] });
 			}
 		}
+		if (stored?.zoom >= zoom.min && stored?.zoom <= zoom.max) values.zoom = Number(stored.zoom);
 	} catch {
 		// Storage can be unavailable or contain an older, unreadable value.
 	}
@@ -62,6 +66,16 @@ class Preferences {
 	choose(name: Choice, value: string) {
 		if (!(choices[name] as readonly string[]).includes(value)) return;
 		Object.assign(this.values, { [name]: value });
+		this.save();
+	}
+
+	zoomBy(steps: number) {
+		this.values.zoom = Math.min(zoom.max, Math.max(zoom.min, this.values.zoom + steps * zoom.step));
+		this.save();
+	}
+
+	resetZoom() {
+		this.values.zoom = zoom.normal;
 		this.save();
 	}
 

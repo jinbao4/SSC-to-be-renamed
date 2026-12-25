@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { ArrowUpRight, RefreshCw, Music2, Settings2 } from "@lucide/svelte";
+	import { ArrowUpRight, Minus, Plus, RefreshCw, Music2, Settings2 } from "@lucide/svelte";
 	import { openSpotifyAccount, signIn, errorText } from "$lib/api";
 	import ProfileAvatar from "$lib/components/ProfileAvatar.svelte";
 	import SettingRow from "$lib/components/SettingRow.svelte";
 	import ThemeMenu from "$lib/components/ThemeMenu.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { player } from "$lib/player.svelte";
-	import { preferences } from "$lib/preferences.svelte";
+	import { preferences, zoom } from "$lib/preferences.svelte";
 	import { spotifySettings } from "$lib/spotifySettings";
 	import { spotifyData } from "$lib/spotifyData.svelte";
 	import { themes } from "$lib/themes.svelte";
@@ -82,6 +82,13 @@
 		<h2 class="mt-6 mb-3 text-lg font-semibold">Appearance</h2>
 		<section class={card}>
 			<SettingRow setting={{ label: "Theme", detail: themes.current }}><ThemeMenu /></SettingRow>
+			<SettingRow setting={{ label: "Zoom", detail: "Make everything bigger or smaller. ⌘+ and ⌘− work anywhere, and ⌘0 resets it." }}>
+				<div class="flex items-center gap-1">
+					<Button variant="secondary" size="icon" aria-label="Zoom out" disabled={preferences.values.zoom <= zoom.min} onclick={() => preferences.zoomBy(-1)}><Minus /></Button>
+					<button class="hover:bg-accent focus-visible:ring-ring/50 h-8 w-14 rounded-lg text-sm tabular-nums transition-colors duration-200 outline-none focus-visible:ring-3" title="Reset zoom" onclick={() => preferences.resetZoom()}>{preferences.values.zoom}%</button>
+					<Button variant="secondary" size="icon" aria-label="Zoom in" disabled={preferences.values.zoom >= zoom.max} onclick={() => preferences.zoomBy(1)}><Plus /></Button>
+				</div>
+			</SettingRow>
 			<SettingRow setting={{ label: "Spicetify themes", detail: "Pick from the community’s colour schemes." }}>
 				<Button variant="secondary" href="/themes">Browse</Button>
 			</SettingRow>

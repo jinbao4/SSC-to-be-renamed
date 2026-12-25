@@ -18,12 +18,15 @@
 	import { player } from "$lib/player.svelte";
 	import { spotifyData } from "$lib/spotifyData.svelte";
 	import { ui } from "$lib/ui.svelte";
+	import { applyZoom, bindZoom } from "$lib/zoom";
 
 	let { children } = $props();
 	let main = $state<HTMLElement>();
 	const duration = $derived(prefersReducedMotion.current ? 0 : 220);
 
 	onMount(() => player.start());
+	onMount(bindZoom);
+	$effect(() => void applyZoom(preferences.values.zoom).catch((error) => toast.error(errorText(error))));
 	onMount(() => watchWindow((error) => toast.error(errorText(error))));
 	onMount(() => bindMediaKeys((label) => toast(label, {
 		id: "ssc-media-key", description: player.now?.track.title, duration: 1800,
