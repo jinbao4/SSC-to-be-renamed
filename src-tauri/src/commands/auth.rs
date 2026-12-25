@@ -3,6 +3,7 @@ use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use crate::{
     auth::{CAPTURE_SCRIPT, Identity},
     error::{Error, Result},
+    models::NowPlaying,
     state::AppState,
 };
 
@@ -49,6 +50,10 @@ pub fn sign_out(state: State<'_, AppState>) -> Result<()> {
         .identity
         .lock()
         .map_err(|_| Error::Other("authentication state is unavailable".into()))? = None;
+    *state
+        .now_playing
+        .lock()
+        .map_err(|_| Error::Other("playback state is unavailable".into()))? = None;
     let player = state
         .web_player
         .lock()
@@ -95,6 +100,36 @@ pub fn spotify_identity(
         })
     };
     Ok(())
+}
+
+#[tauri::command]
+pub fn spotify_playback_update(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    state_update: Option<NowPlaying>,
+) -> Result<()> {
+    ensure_spotify_auth_origin(&window)?;
+    if let Some(update) = &state_update {
+        if !update.track.uri.starts_with("spotify:track:")
+            || update.track.uri.len() > 256
+            || update.track.title.len() > 512
+            || update.track.artist.len() > 1024
+            || update.track.album.len() > 512
+            || update.track.duration_ms > 24 * 60 * 60 * 1000
+        {
+            return Err(Error::InvalidInput("invalid Spotify playback state"));
+        }
+    }
+    *state
+        .now_playing
+        .lock()
+        .map_err(|_| Error::Other("playback state is unavailable".into()))? = state_update;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn now_playing(state: State<'_, AppState>) -> Result<Option<NowPlaying>> {
+    state.now_playing()
 }
 
 fn ensure_spotify_auth_origin(window: &tauri::WebviewWindow) -> Result<()> {

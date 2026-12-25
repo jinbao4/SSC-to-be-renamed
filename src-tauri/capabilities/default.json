@@ -19,7 +19,7 @@
   {
     "identifier": "spotify-player",
     "description": "Limited identity and playback callbacks from Spotify's web player",
-    "windows": ["spotify-player"],
+    "windows": ["spotify-auth"],
     "remote": {
       "urls": [
         "https://open.spotify.com/*"
