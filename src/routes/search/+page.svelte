@@ -5,6 +5,7 @@
 	import Artwork from "$lib/components/Artwork.svelte";
 	import { Skeleton } from "$lib/components/ui/skeleton";
 	import { formatTime } from "$lib/lrc";
+	import { preferences } from "$lib/preferences.svelte";
 	import { player } from "$lib/player.svelte";
 	import type { Track } from "$lib/types";
 	import { ui } from "$lib/ui.svelte";
@@ -26,8 +27,8 @@
 		search(q)
 			.then((r) => {
 				if (mine !== seq || q !== query.trim()) return;
-				results = r;
-				player.prepare(r[0]);
+				results = preferences.values.hideExplicitSearch ? r.filter((track) => !track.explicit) : r;
+				player.prepare(results[0]);
 			})
 			.catch((e) => {
 				if (mine !== seq) return;

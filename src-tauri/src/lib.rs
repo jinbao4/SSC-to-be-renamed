@@ -17,6 +17,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::auth::sign_in,
+            commands::auth::spotify_profile,
+            commands::auth::open_spotify_account,
             commands::auth::sign_out,
             commands::auth::spotify_identity,
             commands::auth::spotify_playback_update,

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-spotify-account"
+description = "Enables the open_spotify_account command without any pre-configured scope."
+commands.allow = ["open_spotify_account"]
+
+[[permission]]
+identifier = "deny-open-spotify-account"
+description = "Denies the open_spotify_account command without any pre-configured scope."
+commands.deny = ["open_spotify_account"]

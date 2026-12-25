@@ -10,6 +10,8 @@
       "core:event:allow-listen",
       "core:event:allow-unlisten",
       "allow-sign-in",
+      "allow-spotify-profile",
+      "allow-open-spotify-account",
       "allow-sign-out",
       "allow-now-playing",
       "allow-auth-status",

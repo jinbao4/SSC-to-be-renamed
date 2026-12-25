@@ -1,5 +1,6 @@
 import {
 	errorText,
+	spotifyProfile,
 	dailyMixes as fetchDailyMixes,
 	library as fetchLibrary,
 	recentlyPlayed as fetchRecentlyPlayed,
@@ -7,6 +8,7 @@ import {
 import type { Playlist, Track } from "./types";
 
 class SpotifyData {
+	profile = $state<Awaited<ReturnType<typeof spotifyProfile>> | null>(null);
 	library = $state<Playlist[]>([]);
 	recentlyPlayed = $state<Track[]>([]);
 	dailyMixes = $state<Playlist[]>([]);
@@ -18,6 +20,7 @@ class SpotifyData {
 
 	clear() {
 		this.#request++;
+		this.profile = null;
 		this.loading = false;
 		this.library = [];
 		this.recentlyPlayed = [];
@@ -28,6 +31,11 @@ class SpotifyData {
 
 	async refresh() {
 		const request = ++this.#request;
+		void spotifyProfile().then((profile) => {
+			if (request === this.#request) this.profile = profile;
+		}).catch(() => {
+			// The menu works with the fallback avatar even when the profile is unavailable.
+		});
 		this.loading = true;
 		this.mixesError = "";
 		this.libraryError = "";

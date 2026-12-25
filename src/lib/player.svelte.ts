@@ -7,6 +7,7 @@ import {
 	resolveMedia,
 	toAppError,
 } from "./api";
+import { preferences } from "./preferences.svelte";
 import { recents } from "./recents.svelte";
 import type { NowPlaying, Track } from "./types";
 
@@ -111,7 +112,7 @@ class Player {
 	}
 
 	prepare(track?: Track) {
-		if (!track || !this.signedIn || this.#resolving || this.buffering) return;
+		if (!preferences.values.preload || !track || !this.signedIn || this.#resolving || this.buffering) return;
 		this.#lookup(track.uri);
 	}
 
@@ -178,6 +179,26 @@ class Player {
 		};
 	}
 
+	signedOut() {
+		this.signedIn = false;
+		this.#request++;
+		this.#resolving = false;
+		this.#clearPrepared();
+		this.#resetSessions();
+		this.#track = undefined;
+		this.#tracks = [];
+		this.#order = [];
+		this.#cursor = 0;
+		this.playlistUri = "";
+		this.repeat = this.shuffle = false;
+		this.now = this.#spotifyNow = null;
+		this.buffering = false;
+		this.positionMs = 0;
+		this.#audio?.pause();
+		this.#audio?.removeAttribute("src");
+		this.#audio?.load();
+	}
+
 	play(track: Track) {
 		return this.playList("", [track], 0);
 	}
@@ -225,7 +246,7 @@ class Player {
 
 	#ended = () => {
 		this.#sync();
-		if (!this.#resolving && !this.#failed && this.#audio?.ended) void this.step(1);
+		if (preferences.values.autoAdvance && !this.#resolving && !this.#failed && this.#audio?.ended) void this.step(1);
 	};
 
 	// Direct selections report the error. Queue navigation skips only confirmed
@@ -264,7 +285,7 @@ class Player {
 			this.#publish(false);
 			await this.#audio.play();
 			if (request === this.#request && !this.#failed) {
-				recents.add(track);
+				if (preferences.values.saveRecents) recents.add(track);
 				if (import.meta.env?.DEV && import.meta.env.MODE !== "test") {
 					console.debug("SSC playback startup", {
 						prepared,

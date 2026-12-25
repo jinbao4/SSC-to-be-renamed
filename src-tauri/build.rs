@@ -3,6 +3,8 @@ fn main() {
     // capabilities/default.json. Miss one and the call is rejected.
     let commands = &[
         "sign_in",
+        "spotify_profile",
+        "open_spotify_account",
         "sign_out",
         "spotify_identity",
         "spotify_playback_update",

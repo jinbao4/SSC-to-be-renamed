@@ -4,6 +4,7 @@
 	import TrackCard from "$lib/components/TrackCard.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { Skeleton } from "$lib/components/ui/skeleton";
+	import { preferences } from "$lib/preferences.svelte";
 	import { player } from "$lib/player.svelte";
 	import { recents } from "$lib/recents.svelte";
 	import { spotifyData } from "$lib/spotifyData.svelte";
@@ -39,14 +40,14 @@
 	</div>
 {/if}
 
-{#if spotifyData.mixesError}
+{#if preferences.values.showMixes && spotifyData.mixesError}
 	<div class="text-muted-foreground mt-8 flex items-center gap-4 text-sm">
 		<p role="status">Couldn’t load Daily Mixes. {spotifyData.mixesError}</p>
 		<Button variant="secondary" size="sm" class="rounded-full" onclick={() => spotifyData.refresh()}>Retry</Button>
 	</div>
 {/if}
 
-{#if spotifyData.dailyMixes.length || spotifyData.loading}
+{#if preferences.values.showMixes && (spotifyData.dailyMixes.length || spotifyData.loading)}
 	<section class="mt-10">
 		<h2 class="mb-4 text-xl font-semibold tracking-tight">Made for you</h2>
 		<div class="{grid} gap-4">

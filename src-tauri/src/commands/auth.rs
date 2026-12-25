@@ -197,3 +197,97 @@ fn ensure_spotify_auth_origin(window: &tauri::WebviewWindow) -> Result<()> {
     }
     Ok(())
 }
+
+#[derive(serde::Serialize)]
+pub struct Profile {
+    name: String,
+    image: Option<String>,
+}
+
+fn parse_profile(body: &serde_json::Value) -> Result<Profile> {
+    let profile = &body["data"]["me"]["profile"];
+    let name = ["name", "username"]
+        .into_iter()
+        .filter_map(|key| profile[key].as_str())
+        .map(str::trim)
+        .find(|text| !text.is_empty())
+        .ok_or_else(|| Error::Other("Spotify profile unavailable.".into()))?;
+    let image = profile["avatar"]["sources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|source| {
+            Some((
+                source["width"].as_u64().unwrap_or(0),
+                source["url"].as_str()?,
+            ))
+        })
+        .filter(|(_, url)| url.starts_with("https://"))
+        .max_by_key(|(width, _)| *width)
+        .map(|(_, url)| url.to_owned());
+    Ok(Profile {
+        name: name.to_owned(),
+        image,
+    })
+}
+
+#[tauri::command]
+pub async fn spotify_profile(state: State<'_, AppState>) -> Result<Profile> {
+    let result = state
+        .pathfinder(
+            "profileAttributes",
+            "08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0",
+            serde_json::json!({}),
+        )
+        .await?;
+    let profile = parse_profile(&result)?;
+    debug::log(if profile.image.is_some() {
+        "Profile loaded with avatar"
+    } else {
+        "Profile loaded without avatar"
+    });
+    Ok(profile)
+}
+
+// Spotify manages account changes in its own window, without SSC's sign-in scripts or commands.
+#[tauri::command]
+pub async fn open_spotify_account(app: AppHandle) -> Result<()> {
+    if let Some(window) = app.get_webview_window("spotify-account") {
+        return window
+            .unminimize()
+            .and_then(|_| window.show())
+            .and_then(|_| window.set_focus())
+            .map_err(|e| Error::Other(e.to_string()));
+    }
+    let url =
+        tauri::Url::parse("https://www.spotify.com/account/").expect("fixed Spotify account URL");
+    WebviewWindowBuilder::new(&app, "spotify-account", WebviewUrl::External(url))
+        .title("Spotify account")
+        .inner_size(900.0, 720.0)
+        .build()
+        .map_err(|e| Error::Other(e.to_string()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn maps_only_display_fields_and_handles_missing_avatars() {
+        let data = json!({"data":{"me":{"profile":{"name":" Alex ", "username":"other",
+            "avatar":{"sources":[{"url":"https://i.scdn.co/a","width":50},{"url":"https://i.scdn.co/b","width":300}]}
+        }}}});
+        let profile = parse_profile(&data).unwrap();
+        assert_eq!(
+            serde_json::to_value(profile).unwrap(),
+            json!({"name":"Alex","image":"https://i.scdn.co/b"})
+        );
+        let fallback =
+            parse_profile(&json!({"data":{"me":{"profile":{"username":"name"}}}})).unwrap();
+        assert_eq!(fallback.name, "name");
+        assert!(fallback.image.is_none());
+        assert!(parse_profile(&json!({})).is_err());
+    }
+}

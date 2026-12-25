@@ -224,3 +224,27 @@ test("refreshes an evicted next track near the end without repeated lookups", ()
 		expect(attempts()).toBe(7);
 		expect(player.now.track.uri).toBe("B");
 	}));
+
+test("SSC playback switches disable preparation, history and automatic advance", () =>
+	withPlayer(async (player, audio, session, attempts) => {
+		const { preferences } = await import("../src/lib/preferences.svelte.ts");
+		const { recents } = await import("../src/lib/recents.svelte.ts");
+		const before = { ...preferences.values };
+		const old = recents.items;
+		try {
+			Object.assign(preferences.values, { preload: false, autoAdvance: false, saveRecents: false });
+			await player.playList("playlist", [{ uri: "First" }, { uri: "Second" }]);
+			player.prepare({ uri: "Second" });
+			audio.ended = true;
+			audio.dispatchEvent(new Event("ended"));
+			await Bun.sleep(0);
+			expect(player.index).toBe(0);
+			expect(attempts()).toBe(1);
+			expect(recents.items).toBe(old);
+			player.signedOut();
+			expect(player.now).toBeNull();
+			expect(player.canNext).toBe(false);
+		} finally {
+			Object.assign(preferences.values, before);
+		}
+	}));

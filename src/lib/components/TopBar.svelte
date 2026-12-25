@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
-	import { ChevronLeft, ChevronRight, House, LogIn, LogOut, Search, X } from "@lucide/svelte";
-	import { errorText, signIn, signOut } from "$lib/api";
+	import { ChevronLeft, ChevronRight, House, LogIn, Search, X } from "@lucide/svelte";
+	import { errorText, signIn } from "$lib/api";
 	import IconButton from "$lib/components/IconButton.svelte";
+	import ProfileMenu from "$lib/components/ProfileMenu.svelte";
 	import ThemeMenu from "$lib/components/ThemeMenu.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { player } from "$lib/player.svelte";
@@ -26,7 +27,7 @@
 	}
 </script>
 
-<header class="grid grid-cols-[1fr_minmax(0,28rem)_1fr] items-center gap-4 px-4 py-2.5">
+<header class="grid grid-cols-[minmax(max-content,1fr)_minmax(0,28rem)_minmax(max-content,1fr)] items-center gap-4 px-4 py-2.5">
 	<div class="flex items-center gap-1">
 		<span class="text-primary mr-3 text-xl font-bold tracking-tight">SSC</span>
 		<IconButton label="Back" onclick={() => history.back()}><ChevronLeft class="size-5" /></IconButton>
@@ -73,15 +74,11 @@
 
 	<div class="flex items-center justify-end gap-2">
 		<ThemeMenu />
-		{#if player.signedIn}
-			<span class="flex items-center gap-2 text-sm font-medium whitespace-nowrap">
-				<span class="bg-primary size-2 rounded-full" aria-hidden="true"></span>Signed in
-			</span>
-			<IconButton label="Sign out" onclick={() => run(signOut)}><LogOut /></IconButton>
-		{:else}
+		{#if !player.signedIn}
 			<Button class="hover:bg-primary-active rounded-full px-4" onclick={() => run(signIn)}>
 				<LogIn />Sign in
 			</Button>
 		{/if}
+		<ProfileMenu />
 	</div>
 </header>
