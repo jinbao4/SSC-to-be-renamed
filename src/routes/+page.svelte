@@ -30,13 +30,13 @@
 <h1 class="text-3xl font-bold tracking-tight">{greeting}</h1>
 
 {#if spotifyData.library.length}
-	<div class="-mx-2 mt-5 grid grid-cols-2 gap-1 @xl:grid-cols-3">
-		{#each spotifyData.library.slice(0, 6) as playlist (playlist.uri)}
+	<div class="mt-6 grid grid-cols-2 gap-2 @2xl:grid-cols-4">
+		{#each spotifyData.library.slice(0, 8) as playlist (playlist.uri)}
 			<a
 				href={`/playlist?uri=${encodeURIComponent(playlist.uri)}`}
-				class="hover:bg-accent focus-visible:ring-ring/50 flex min-w-0 items-center gap-3 rounded-lg p-2 transition-colors duration-200 outline-none focus-visible:ring-3"
+				class="bg-accent hover:bg-muted focus-visible:ring-ring/50 flex min-w-0 items-center gap-3 overflow-hidden rounded-lg pr-3 transition-colors duration-200 outline-none focus-visible:ring-3"
 			>
-				<Artwork src={playlist.image} class="size-12 rounded-lg" />
+				<Artwork src={playlist.image} class="size-14 rounded-none" />
 				<span class="truncate text-sm font-medium">{playlist.name}</span>
 			</a>
 		{/each}

@@ -13,7 +13,7 @@
 	import { spotifyData } from "$lib/spotifyData.svelte";
 
 	const row =
-		"hover:bg-accent aria-[current=page]:bg-muted focus-visible:ring-ring/50 flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors duration-200 outline-none focus-visible:ring-3";
+		"hover:bg-accent aria-[current=page]:bg-muted focus-visible:ring-ring/50 flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors duration-200 outline-none focus-visible:ring-3";
 	const openUri = $derived(page.url.pathname === "/playlist" ? page.url.searchParams.get("uri") : null);
 	// Slim is a strip of covers; compact is a list of names. Slim wins.
 	const slim = $derived(preferences.values.slimLibrary);
@@ -21,10 +21,10 @@
 </script>
 
 {#snippet item(image: string | null, title: string, subtitle: string, active: boolean)}
-	{#if !compact}<Artwork src={image} class="size-10" />{/if}
+	{#if !compact}<Artwork src={image} class="size-11" />{/if}
 	<span class={slim ? "sr-only" : "min-w-0"}>
 		<span class="block truncate text-sm font-medium {active ? 'text-primary' : ''}">{title}</span>
-		{#if subtitle && !compact}<span class="text-muted-foreground block truncate text-xs">{subtitle}</span>{/if}
+		{#if !compact}<span class="text-muted-foreground block truncate text-xs">{subtitle}</span>{/if}
 	</span>
 {/snippet}
 
@@ -70,7 +70,7 @@
 					title={pl.name}
 					class={row}
 				>
-					{@render item(pl.image, pl.name, "", player.playlistUri === pl.uri)}
+					{@render item(pl.image, pl.name, "Playlist", player.playlistUri === pl.uri)}
 				</a>
 			{/each}
 		{:else if spotifyData.loading}

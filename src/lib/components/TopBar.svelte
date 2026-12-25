@@ -34,7 +34,6 @@
 		<IconButton
 			label={preferences.values.slimLibrary ? "Expand library" : "Shrink library"}
 			aria-expanded={!preferences.values.slimLibrary}
-			class="aria-expanded:not-hover:bg-transparent"
 			onclick={() => preferences.toggle("slimLibrary")}
 		>
 			<PanelLeft />

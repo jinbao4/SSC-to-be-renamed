@@ -34,7 +34,10 @@
 			</div>
 
 			{#if page.url.pathname !== "/lyrics"}
-				<Lyrics class="mt-6 max-h-72 text-xl" />
+				<div class="bg-foreground/5 mt-5 rounded-lg p-4">
+					<p class="mb-3 text-sm font-semibold">Lyrics</p>
+					<Lyrics class="max-h-72 text-xl" />
+				</div>
 			{/if}
 			<!-- Kept quiet on purpose, at the very bottom. -->
 			<button
