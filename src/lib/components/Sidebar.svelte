@@ -1,4 +1,5 @@
 <script lang="ts">
+	import QueueActions from "$lib/components/QueueActions.svelte";
 	import { page } from "$app/state";
 	import { Library, Trash2, FolderOpen } from "@lucide/svelte";
 	import { playTrack, prepareTrack } from "$lib/actions";
@@ -49,12 +50,14 @@
 				}} />
 			</label>
 			{#each localFiles.tracks as track, i (track.uri)}
-				<button class={row} title={track.title} onclick={() => {
-					recents.source = null;
+				<div class="flex min-w-0 items-center">
+				<button class="{row} min-w-0" title={track.title} onclick={() => {
 					void player.playList("local", [...localFiles.tracks], i);
 				}}>
 					{@render item(null, track.title, track.artist, player.now?.track.uri === track.uri)}
 				</button>
+				{#if !slim}<QueueActions {track} />{/if}
+				</div>
 			{/each}
 		{/if}
 		{#if spotifyData.libraryError && !slim}

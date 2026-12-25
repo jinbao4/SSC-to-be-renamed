@@ -7,6 +7,7 @@
 	import { toast } from "svelte-sonner";
 	import NowPlayingPanel from "$lib/components/NowPlayingPanel.svelte";
 	import PlayerBar from "$lib/components/PlayerBar.svelte";
+	import QueuePanel from "$lib/components/QueuePanel.svelte";
 	import Sidebar from "$lib/components/Sidebar.svelte";
 	import Stars from "$lib/components/Stars.svelte";
 	import Ambience from "$lib/components/Ambience.svelte";
@@ -58,7 +59,7 @@
 			if (current) player.error = null;
 		};
 		const id = untrack(() =>
-			toast.error(message, { duration: 8000, onDismiss: clear, onAutoClose: clear }),
+			toast.error(message, { id: "ssc-player-error", duration: 8000, onDismiss: clear, onAutoClose: clear }),
 		);
 		return () => {
 			current = false;
@@ -104,13 +105,13 @@
 				{#if !ownColours.includes(page.url.pathname)}<Ambience shape="top" />{/if}
 				{@render children()}
 			</main>
-			{#if ui.nowPlayingOpen}
+			{#if ui.queueOpen || ui.nowPlayingOpen}
 				<!-- Floats over the page in a small window instead of squeezing it. -->
 				<div
 					class="ml-(--gap) flex min-h-0 shrink-0 rounded-(--panel-radius) max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-2 max-[900px]:z-10 max-[900px]:shadow-2xl"
 					transition:slide={{ axis: "x", duration }}
 				>
-					<NowPlayingPanel />
+					{#if ui.queueOpen}<QueuePanel />{:else}<NowPlayingPanel />{/if}
 				</div>
 			{/if}
 		</div>

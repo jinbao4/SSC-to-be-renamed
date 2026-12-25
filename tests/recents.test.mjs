@@ -8,12 +8,10 @@ test("a playlist's songs show up as one playlist", async () => {
 		const song = (id) => ({ uri: `spotify:track:${id}`, title: id });
 		const mix = { uri: "spotify:playlist:mix", name: "Mix" };
 		recents.add(song("a"));
-		recents.source = mix;
-		recents.add(song("b"));
-		recents.add(song("c"));
+		recents.add(song("b"), mix);
+		recents.add(song("c"), mix);
 		expect(recents.entries.map((e) => e.uri)).toEqual([mix.uri, "spotify:track:a"]);
 		expect(recents.items.map((t) => t.title)).toEqual(["c", "b", "a"]);
-		recents.source = null;
 		recents.add(song("a"));
 		expect(recents.entries.map((e) => e.uri)).toEqual(["spotify:track:a", mix.uri]);
 	} finally {

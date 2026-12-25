@@ -101,7 +101,9 @@
 
 	<div class="flex items-center justify-end gap-2">
 		<ThemeMenu />
-		{#if !player.signedIn}
+		{#if player.checkingSession}
+			<span class="text-muted-foreground text-xs" role="status">Connecting…</span>
+		{:else if !player.signedIn}
 			<Button size="lg" class="hover:bg-primary-active px-4" onclick={() => run(signIn)}>
 				<LogIn />Sign in
 			</Button>

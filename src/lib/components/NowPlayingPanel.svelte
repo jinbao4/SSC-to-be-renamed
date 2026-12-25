@@ -1,4 +1,5 @@
 <script lang="ts">
+	import QueueActions from "$lib/components/QueueActions.svelte";
 	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
@@ -30,7 +31,10 @@
 			<Cover src={track.artwork} class="rounded-lg" />
 
 			<div class="mt-4">
-				<p class="text-xl font-semibold tracking-tight">{track.title}</p>
+				<div class="flex items-center justify-between gap-2">
+					<p class="min-w-0 text-xl font-semibold tracking-tight wrap-anywhere">{track.title}</p>
+					<QueueActions {track} />
+				</div>
 				<p class="text-muted-foreground">{#if track.explicit}<ExplicitBadge />{/if}<ArtistLinks {track} /></p>
 			</div>
 

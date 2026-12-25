@@ -47,8 +47,8 @@
 					<p class="truncate text-xl font-semibold">{spotifyData.profile?.name ?? (player.signedIn ? "Spotify account" : "Guest")}</p>
 					<p class={hint}>{player.signedIn ? "Connected to Spotify" : "Signed out"}</p>
 				</div>
-				<Button variant="secondary" onclick={account}>
-					{#if player.signedIn}Manage account <ArrowUpRight />{:else}Sign in to Spotify{/if}
+				<Button variant="secondary" disabled={player.checkingSession} onclick={account}>
+					{#if player.checkingSession}Connecting…{:else if player.signedIn}Manage account <ArrowUpRight />{:else}Sign in to Spotify{/if}
 				</Button>
 			</div>
 			{#if player.signedIn}
@@ -100,6 +100,7 @@
 		<section class={card}>
 			<SettingRow setting={{ preference: "autoAdvance", label: "Play next song", detail: "Continue through a playlist when the current song ends." }} />
 			<SettingRow setting={{ preference: "preload", label: "Prepare tracks in advance", detail: "Prepare songs when pressed and the next song in the last five seconds of playback." }} />
+			<SettingRow setting={{ preference: "rememberQueue", label: "Remember my queue", detail: "Reopen paused at the last Spotify song and position on this Mac. Private sessions and local files stay out. Turning this off clears the saved queue." }} />
 		</section>
 		<h2 class="mt-7 mb-3 text-lg font-semibold">History</h2>
 		<section class={card}>

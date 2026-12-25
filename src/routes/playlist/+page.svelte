@@ -1,4 +1,5 @@
 <script lang="ts">
+	import QueueActions from "$lib/components/QueueActions.svelte";
 	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import { page } from "$app/state";
 	import { Clock3, Pause, Play, Volume2 } from "@lucide/svelte";
@@ -9,12 +10,11 @@
 	import { Skeleton } from "$lib/components/ui/skeleton";
 	import { formatTime } from "$lib/lrc";
 	import { player } from "$lib/player.svelte";
-	import { recents } from "$lib/recents.svelte";
 	import type { Playlist, Track } from "$lib/types";
 
 	const uri = $derived(page.url.searchParams.get("uri") ?? "");
 	const current = $derived(!!uri && player.playlistUri === uri);
-	const playing = $derived(current && (player.now?.playing || player.buffering));
+	const playing = $derived(current && (player.now?.playing || player.buffering || player.autoResume));
 	let playlist = $state<Playlist | null>(null);
 	let tracks = $state.raw<Track[]>([]);
 	const selectedIndex = $derived(current && tracks[player.index]?.uri === player.now?.track.uri ? player.index : -1);
@@ -42,8 +42,7 @@
 		if (current && (index === undefined || selectedIndex === index)) {
 			player.send({ action: "toggle" });
 		} else {
-			recents.source = playlist;
-			void player.playList(uri, tracks, index);
+			void player.playList(uri, tracks, index, playlist);
 		}
 	}
 </script>
@@ -91,12 +90,12 @@
 			</button>
 			<div class="text-muted-foreground mb-2 flex items-center gap-3 border-b px-2 pb-2 text-sm">
 				<span class="w-6 text-center">#</span><span class="flex-1">Title</span>
-				<span class="hidden w-1/3 @xl:block">Album</span><Clock3 class="mr-1 ml-5 size-4" aria-label="Duration" />
+				<span class="hidden w-1/3 @xl:block">Album</span><Clock3 class="mr-10 ml-5 size-4" aria-label="Duration" />
 			</div>
 			<ol>
 				{#each tracks as track, i}
-					<li>
-						<button class="group flex w-full items-center gap-3 hover:bg-accent focus-visible:ring-ring/50 rounded-lg p-2 text-left text-sm transition-colors duration-200 outline-none focus-visible:ring-3"
+					<li class="hover:bg-accent flex items-center rounded-lg pr-1">
+						<button class="group flex min-w-0 flex-1 items-center gap-3 hover:bg-accent focus-visible:ring-ring/50 rounded-lg p-2 text-left text-sm transition-colors duration-200 outline-none focus-visible:ring-3"
 							aria-current={selectedIndex === i ? "true" : undefined}
 							aria-label={`${selectedIndex === i && playing ? "Pause" : "Play"} ${track.title} by ${track.artist}${track.explicit ? ", explicit" : ""}`}
 							{@attach prepareTrack(selectedIndex === i ? undefined : track)}
@@ -115,6 +114,7 @@
 							<span class="text-muted-foreground hidden w-1/3 truncate @xl:block">{track.album}</span>
 							<span class="text-muted-foreground w-10 text-right tabular-nums">{formatTime(track.durationMs)}</span>
 						</button>
+						<QueueActions {track} />
 					</li>
 				{/each}
 			</ol>

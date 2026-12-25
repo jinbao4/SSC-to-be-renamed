@@ -20,12 +20,10 @@ class Recents {
 	items = $state<Track[]>(load<Track>(KEY) ?? []);
 	/** The same, but songs played from a playlist are shown as that playlist. */
 	entries = $state<(Track | Playlist)[]>(load<Track | Playlist>(ENTRIES) ?? this.items);
-	/** The playlist that songs are being played from, if any. */
-	source: Playlist | null = null;
 
-	add(track: Track) {
+	add(track: Track, source: Playlist | null = null) {
 		this.items = [track, ...this.items.filter((t) => t.uri !== track.uri)].slice(0, MAX);
-		const entry = this.source ?? track;
+		const entry = source ?? track;
 		this.entries = [entry, ...this.entries.filter((e) => e.uri !== entry.uri)].slice(0, MAX);
 		this.#save();
 	}

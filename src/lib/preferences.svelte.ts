@@ -5,6 +5,7 @@ const defaults = {
 	autoAdvance: true,
 	preload: true,
 	saveRecents: true,
+	rememberQueue: true,
 	compactLibrary: false,
 	slimLibrary: false,
 	openNowPlaying: false,
@@ -42,6 +43,7 @@ function load() {
 		for (const name of Object.keys(defaults) as Preference[]) {
 			if (typeof stored?.[name] === "boolean") values[name] = stored[name];
 		}
+		if (!values.saveRecents && typeof stored?.rememberQueue !== "boolean") values.rememberQueue = false;
 		for (const name of Object.keys(choices) as Choice[]) {
 			if ((choices[name] as readonly string[]).includes(stored?.[name])) {
 				Object.assign(values, { [name]: stored[name] });

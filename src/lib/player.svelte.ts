@@ -12,7 +12,9 @@ import { isLocal } from "./localFiles.svelte";
 import { LocalAudio } from "./localAudio";
 import { preferences, type Quality } from "./preferences.svelte";
 import { recents } from "./recents.svelte";
-import type { NowPlaying, Track } from "./types";
+import { Queue } from "./queue";
+import { PlaybackMemory } from "./resume";
+import type { NowPlaying, Playlist, Track } from "./types";
 
 interface WebKitMediaSession extends EventTarget {
 	update(data: Uint8Array): void;
@@ -46,29 +48,97 @@ declare global {
 	}
 }
 
+function savedVolume() {
+	try {
+		const value = Number(localStorage.getItem("ssc:volume") ?? 50);
+		if (Number.isFinite(value) && value >= 0 && value <= 100) return value;
+	} catch { /* Storage is optional. */ }
+	return 50;
+}
+
 class Player {
 	now = $state<NowPlaying | null>(null);
 	error = $state<string | null>(null);
 	positionMs = $state(0);
 	signedIn = $state(false);
+	checkingSession = $state(true);
+	#authGeneration = 0;
 	buffering = $state(false);
 
-	playlistUri = $state("");
-	shuffle = $state(false);
-	repeat = $state(false);
-	#tracks: Track[] = [];
-	#order = $state<number[]>([]);
-	#cursor = $state(0);
+	#queue = $state(new Queue());
+	#cleared = $state<{ before: Queue; after: Queue; repeat: boolean } | null>(null);
 	#resolving = $state(false);
+	#parked = $state(false);
+	#memory = new PlaybackMemory();
+	#account: string | null = null;
+	#privateQueue = false;
+	repeat = $state(false);
 
-	get index() { return this.#order[this.#cursor] ?? -1; }
-	get canNext() { return this.#cursor + 1 < this.#order.length || this.repeat; }
-	get canPrevious() { return this.#cursor > 0 || this.repeat; }
+	get queue() { return this.#queue; }
+	get canUndoClear() { return this.#cleared?.after === this.#queue; }
+	get parked() { return this.#parked; }
+	get playlistUri() { return this.#queue.uri; }
+	get shuffle() { return this.#queue.shuffled; }
+	get index() { return this.#queue.current?.sourceIndex ?? -1; }
+	get canNext() { return this.#queue.adjacent(1, this.repeat) >= 0; }
+	get canPrevious() { return this.#queue.adjacent(-1, this.repeat) >= 0; }
+
+	// Wait for the confirmed profile. Do not overwrite a selection the user
+	// made while the profile was loading, or start playback just by launching.
+	connectAccount(account: string) {
+		if (!account || !this.signedIn || this.#account === account) return;
+		if (this.#account) this.#resetPlayback();
+		this.#account = account;
+		if (!preferences.values.rememberQueue || preferences.privateSession) return;
+		if (this.#queue.current) {
+			this.checkpoint();
+			return;
+		}
+		const saved = this.#memory.load(account);
+		if (!saved) return;
+		this.#queue = saved.queue;
+		this.#track = saved.queue.current.track;
+		this.#parked = true;
+		this.repeat = saved.repeat;
+		this.positionMs = saved.positionMs;
+		this.#publish(false);
+	}
+
+	updateHistorySettings() {
+		if (!preferences.values.rememberQueue) this.#memory.clear();
+		if (preferences.privateSession) this.#privateQueue = true;
+		else this.checkpoint();
+	}
+
+	#save(flush = false) {
+		if (!this.#account || this.#privateQueue || !preferences.values.rememberQueue ||
+			preferences.privateSession || !this.#track || isLocal(this.#track.uri) ||
+			this.#queue.current?.track !== this.#track) return;
+		this.#memory.save(this.#account, {
+			queue: this.#queue, repeat: this.repeat, positionMs: this.positionMs,
+		}, flush);
+	}
+
+	// Read the actual playhead on pause/quit, not the last whole-second
+	// slider value. During a pending seek the saved position is authoritative.
+	checkpoint(stop = false) {
+		const audio = this.#audio;
+		if (stop) {
+			this.#stopFade();
+			audio?.pause();
+		}
+		if (audio && !this.#parked && !this.#resolving && !this.#restoreSeek && !this.#failed &&
+			!audio.seeking && audio.readyState > 0 && Number.isFinite(audio.currentTime)) {
+			this.positionMs = Math.round(audio.currentTime * 1000);
+		}
+		this.#save(true);
+	}
+
+	#onHide = () => this.checkpoint();
+	#onQuit = () => this.checkpoint(true);
 
 	adjacent(direction: -1 | 1) {
-		if (direction === 1 ? !this.canNext : !this.canPrevious) return;
-		const count = this.#order.length;
-		return this.#tracks[this.#order[(this.#cursor + direction + count) % count]];
+		return this.#queue.items[this.#queue.adjacent(direction, this.repeat)]?.track;
 	}
 
 	#audio?: WebKitAudio;
@@ -119,19 +189,72 @@ class Player {
 	#source = 0;
 	#sessions = new Set<WebKitMediaSession>();
 	#sessionAssets = new Set<string>();
-	#failed = false;
+	#failed = $state(false);
+	#retryAt = 0;
+	#remainingWait = $state(0);
+	#waiting = $state<"auto" | "paused" | null>(null);
+	#automaticAttempts = 0;
+	#pausedByUser = false;
+	#restoreSeek = false;
+
+	get retrySeconds() { return this.#waiting ? this.#remainingWait : 0; }
+	get autoResume() { return this.#waiting === "auto"; }
+
+	// Rust enforces the cooldown across restarts. Check it here too, before
+	// changing the queue, pausing a loaded song or preparing another track.
+	#rememberLimit(error: unknown) {
+		const reason = toAppError(error);
+		if (reason.kind !== "playback_limited") return;
+		this.#retryAt = Math.max(this.#retryAt, Date.now() + reason.message * 1000);
+		this.#updateWait();
+	}
+
+	#updateWait() {
+		this.#remainingWait = Math.max(0, Math.ceil((this.#retryAt - Date.now()) / 1000));
+	}
+
+	// Only an interrupted foreground request arms playback. A speculative
+	// lookup can extend the cooldown without starting a song on its own.
+	#requestFailed(error: unknown, prefix = "") {
+		if (this.#failed) return;
+		if (toAppError(error).kind !== "playback_limited") {
+			this.#fail(prefix + errorText(error));
+			return;
+		}
+		this.#rememberLimit(error);
+		this.#waiting = this.#pausedByUser || this.#automaticAttempts >= 3 ? "paused" : "auto";
+		const message = this.autoResume ? "Playback will resume automatically." : "Press Play after the wait.";
+		this.#fail(`${errorText(error)} ${message}`);
+	}
+
+	#seekOnMetadata = () => {
+		const audio = this.#audio;
+		if (!this.#restoreSeek || !audio || this.#failed || this.#resolving) return;
+		this.#restoreSeek = false;
+		const seconds = this.positionMs / 1000;
+		audio.currentTime = Number.isFinite(audio.duration) ? Math.min(seconds, audio.duration) : seconds;
+	};
+
+	#blocked(track: Track) {
+		if (this.autoResume || isLocal(track.uri) || Date.now() >= this.#retryAt) return false;
+		if (!this.#failed && this.#track?.uri === track.uri && this.#audio?.src && !this.#audio.error) return false;
+		this.error = errorText({ kind: "playback_limited", message: (this.#retryAt - Date.now()) / 1000 });
+		return true;
+	}
 	#certificate?: Promise<number[]>;
 	// The local HLS URL lasts 90s. Keep only four recent manifests, never audio or licenses.
 	#prepared = new Map<string, { until: number; quality: Quality; result: ReturnType<typeof resolveMedia> }>();
 	#nextPrepared = "";
-	#volume = 50;
+	#volume = $state(savedVolume());
+	get volume() { return this.#volume; }
 	#spotifyNow = $state<NowPlaying | null>(null);
 
 	#getCertificate() {
 		if (!this.#certificate) {
 			const request = fairplayCertificate();
 			this.#certificate = request;
-			void request.catch(() => {
+			void request.catch((error) => {
+				this.#rememberLimit(error);
 				if (this.#certificate === request) this.#certificate = undefined;
 			});
 		}
@@ -151,13 +274,15 @@ class Player {
 		if (this.#prepared.size >= 4) this.#prepared.delete(this.#prepared.keys().next().value!);
 		const result = resolveMedia(uri, quality);
 		this.#prepared.set(uri, { until: now + 60_000, quality, result });
-		void result.catch(() => {
+		void result.catch((error) => {
+			this.#rememberLimit(error);
 			if (this.#prepared.get(uri)?.result === result) this.#prepared.delete(uri);
 		});
 		return { result, prepared: false };
 	}
 
 	prepare(track?: Track) {
+		if (Date.now() < this.#retryAt) return;
 		if (!preferences.values.preload || !track || !this.signedIn || this.#resolving || this.buffering) return;
 		if (isLocal(track.uri) || this.#track?.uri === track.uri) return;
 		this.#lookup(track.uri);
@@ -175,6 +300,7 @@ class Player {
 			audio[listen](event, this.#sync);
 		}
 		audio[listen]("ended", this.#ended);
+		audio[listen]("loadedmetadata", this.#seekOnMetadata);
 		audio[listen]("error", this.#onAudioError);
 		audio[listen]("stalled", this.#stall);
 	}
@@ -183,62 +309,94 @@ class Player {
 		if (typeof Audio === "undefined") return () => {};
 		const audio = new Audio() as WebKitAudio;
 		audio.preload = "auto";
+		this.#retryAt = 0;
+		this.#updateWait();
 		this.#slowUntil = 0;
 		this.#stream = this.#audio = audio;
 		this.applyAudioSettings();
 		this.#listen(audio, true);
+		window.addEventListener?.("pagehide", this.#onHide);
+		window.addEventListener?.("ssc-quit", this.#onQuit);
+		if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.#onHide);
 		audio.addEventListener("webkitneedkey", (event) => {
 			void this.#onNeedKey(audio, event as WebKitNeedKeyEvent);
 		});
+		this.checkingSession = true;
+		let checking = false;
 		const syncSpotify = async () => {
+			this.#updateWait();
+			if (checking) return;
+			checking = true;
+			const generation = this.#authGeneration;
+			const current = () => audio === this.#stream && generation === this.#authGeneration;
 			try {
 				const signedIn = await authStatus();
-				if (audio !== this.#stream) return;
+				if (!current()) return;
 				if (signedIn !== this.signedIn) {
 					this.signedIn = signedIn;
-					if (signedIn) void this.#getCertificate();
-					else this.#clearPrepared();
+					if (!signedIn) {
+						this.#waiting = null;
+						this.#clearPrepared();
+					}
 				}
-				this.#spotifyNow = await nowPlaying();
-				if (!this.#track) this.now = this.#spotifyNow;
+				if (signedIn && this.autoResume && Date.now() >= this.#retryAt && this.#track) {
+					this.#automaticAttempts++;
+					void this.#playCurrent();
+				}
+				// The embedded player is only relevant before SSC starts its own track.
+				if (!signedIn || this.#track) return;
+				const now = await nowPlaying();
+				if (!current() || this.#track) return;
+				this.now = this.#spotifyNow = now;
 			} catch (error) {
-				this.error = errorText(error);
+				if (current()) this.error = errorText(error);
+			} finally {
+				if (current()) this.checkingSession = false;
+				checking = false;
 			}
 		};
 		void syncSpotify();
 		const syncInterval = window.setInterval(() => void syncSpotify(), 1000);
 		return () => {
+			this.checkpoint(true);
+			window.removeEventListener?.("pagehide", this.#onHide);
+			window.removeEventListener?.("ssc-quit", this.#onQuit);
+			if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.#onHide);
 			window.clearInterval(syncInterval);
-			this.#clearPrepared();
+			this.#account = null;
 			this.signedIn = false;
-			this.#resetSessions();
-			this.buffering = false;
-			this.#closeLocal();
+			this.#resetPlayback();
 			this.#listen(audio, false);
-			audio.pause();
-			audio.removeAttribute("src");
-			audio.load();
 			this.#stream = undefined;
-			this.#request++;
-			this.#resolving = false;
 			this.#audio = undefined;
 		};
 	}
 
 	signedOut() {
-		this.#closeLocal();
+		this.#account = null;
+		this.#memory.clear();
+		this.#authGeneration++;
+		this.checkingSession = false;
 		preferences.privateSession = false;
 		this.signedIn = false;
+		this.#resetPlayback();
+	}
+
+	#resetPlayback() {
+		this.#waiting = null;
+		this.#privateQueue = false;
+		this.error = null;
+		this.#closeLocal();
 		this.#request++;
 		this.#resolving = false;
 		this.#clearPrepared();
 		this.#resetSessions();
 		this.#track = undefined;
-		this.#tracks = [];
-		this.#order = [];
-		this.#cursor = 0;
-		this.playlistUri = "";
-		this.repeat = this.shuffle = false;
+		this.#queue = new Queue();
+		this.#cleared = null;
+		this.#parked = false;
+		this.#failed = false;
+		this.repeat = false;
 		this.now = this.#spotifyNow = null;
 		this.buffering = false;
 		this.positionMs = 0;
@@ -251,44 +409,89 @@ class Player {
 		return this.playList("", [track], 0);
 	}
 
-	playList(uri: string, tracks: Track[], start?: number) {
+	playList(uri: string, tracks: Track[], start?: number, playlist: Playlist | null = null) {
 		const index = start ?? 0;
-		if (!tracks[index]) return;
-		this.playlistUri = uri;
-		this.#tracks = tracks;
-		this.#order = tracks.map((_, i) => i);
-		this.#cursor = index;
-		this.shuffle = false;
+		if (!tracks[index] || this.#blocked(tracks[index])) return;
+		this.#privateQueue = preferences.privateSession;
+		this.#queue = Queue.from(tracks, index, uri, playlist);
+		this.#cleared = null;
 		this.repeat = false;
 		return this.#playCurrent(start === undefined ? 1 : 0);
 	}
 
+	enqueue(track: Track, next = false) {
+		const empty = !this.#queue.current;
+		if (empty || preferences.privateSession) this.#privateQueue = preferences.privateSession;
+		this.#queue = this.#queue.add([track], next);
+		// Queuing a song never starts a stream. Play is an explicit action.
+		if (empty) {
+			this.#track = track;
+			this.positionMs = 0;
+			this.#parked = true;
+			this.#publish(false);
+		}
+		this.#nextPrepared = "";
+		this.#save(true);
+	}
+
+	moveQueued(from: number, to: number) {
+		this.#queue = this.#queue.move(from, to);
+		this.#nextPrepared = "";
+		this.#save(true);
+	}
+
+	removeQueued(at: number) {
+		this.#queue = this.#queue.remove(at);
+		this.#nextPrepared = "";
+		this.#save(true);
+	}
+
+	clearUpcoming() {
+		if (!this.#queue.remaining) return;
+		const before = this.#queue;
+		this.#queue = before.clearUpcoming();
+		this.#cleared = { before, after: this.#queue, repeat: this.repeat };
+		this.#nextPrepared = "";
+		this.repeat = false;
+		this.#sync();
+		this.#save(true);
+	}
+
+	undoClear() {
+		if (!this.#cleared || !this.canUndoClear) return;
+		this.#queue = this.#cleared.before;
+		this.repeat = this.#cleared.repeat;
+		this.#cleared = null;
+		this.#sync();
+		this.#save(true);
+	}
+
+	jumpTo(at: number) {
+		const selected = this.#queue.items[at];
+		if (!selected || this.#blocked(selected.track)) return;
+		if (at === this.#queue.cursor) return this.send({ action: "toggle" });
+		this.#queue = this.#queue.at(at);
+		return this.#playCurrent();
+	}
+
 	toggleRepeat() {
+		if (!this.#queue.current) return;
 		this.repeat = !this.repeat;
 		this.#sync();
+		this.#save(true);
 	}
 
 	toggleShuffle() {
-		const current = this.index;
-		const order = this.#tracks.map((_, i) => i);
-		this.shuffle = !this.shuffle;
-		if (this.shuffle) {
-			order.splice(current, 1);
-			for (let i = order.length - 1; i > 0; i--) {
-				const j = Math.floor(Math.random() * (i + 1));
-				[order[i], order[j]] = [order[j], order[i]];
-			}
-			order.unshift(current);
-		}
-		this.#order = order;
-		this.#cursor = order.indexOf(current);
+		this.#queue = this.#queue.toggleShuffle();
+		this.#nextPrepared = "";
 		this.#sync();
+		this.#save(true);
 	}
 
 	step(direction: -1 | 1) {
-		if (direction === 1 ? !this.canNext : !this.canPrevious) return;
-		const count = this.#order.length;
-		this.#cursor = (this.#cursor + direction + count) % count;
+		const next = this.adjacent(direction);
+		if (!next || this.#blocked(next)) return;
+		this.#queue = this.#queue.at(this.#queue.adjacent(direction, this.repeat));
 		return this.#playCurrent(direction);
 	}
 
@@ -309,12 +512,11 @@ class Player {
 		try {
 			const found = await search(artist);
 			if (request !== this.#request || !this.#audio?.ended || !preferences.values.autoplay || !this.signedIn || this.canNext) return;
-			const seen = new Set(this.#tracks.map(t => t.uri));
+			const seen = new Set(this.#queue.items.map(({ track }) => track.uri));
 			const next = found.filter(t => !seen.has(t.uri) && t.artist.split(", ").includes(artist)
 				&& !(preferences.values.hideExplicitSearch && t.explicit));
 			if (!next.length) return;
-			this.#tracks = [...this.#tracks, ...next];
-			this.#order.push(...next.map((_, i) => this.#tracks.length - next.length + i));
+			this.#queue = this.#queue.add(next);
 			await this.step(1);
 		} catch (error) {
 			if (request === this.#request) this.error = errorText(error);
@@ -354,10 +556,24 @@ class Player {
 
 	// Direct selections report the error. Queue navigation skips only confirmed
 	// unavailable tracks, with at most one pass even when repeat is enabled.
-	async #playCurrent(direction: -1 | 0 | 1 = 0, remaining = this.#order.length - 1, fade = 0): Promise<void> {
-		const track = this.#tracks[this.index];
+	async #playCurrent(direction: -1 | 0 | 1 = 0, remaining = this.#queue.items.length - 1, fade = 0): Promise<void> {
+		const track = this.#queue.current?.track;
+		if (!track) return;
+		const restoring = (this.#parked || this.#waiting !== null) && this.#track?.uri === track.uri;
+		this.#parked = false;
+		if (!restoring) this.#automaticAttempts = 0;
+		// Picking a different song during the countdown replaces the pending
+		// selection. It must not make another request or inherit the old seek.
+		if (this.autoResume && Date.now() < this.#retryAt && !isLocal(track.uri)) {
+			this.#track = track;
+			if (!restoring) this.positionMs = 0;
+			this.#publish(false);
+			return;
+		}
+		this.#waiting = null;
+		this.#pausedByUser = false;
 		// A second selection of the loaded track can use the existing audio element.
-		if (this.#track?.uri === track.uri && !this.#failed && !this.#audio?.error) {
+		if (!restoring && this.#track?.uri === track.uri && !this.#failed && !this.#audio?.error) {
 			if (this.#resolving) return;
 			const audio = this.#audio;
 			if (audio?.src) {
@@ -391,7 +607,8 @@ class Player {
 			void this.#getCertificate();
 			const { result, prepared } = this.#lookup(track.uri);
 			this.#track = track;
-			this.positionMs = 0;
+			if (!restoring) this.positionMs = 0;
+			this.#restoreSeek = this.positionMs > 0;
 			this.buffering = true;
 			this.#publish(false);
 			const media = await result;
@@ -406,7 +623,9 @@ class Player {
 			this.#publish(false);
 			await this.#audio.play();
 			if (request === this.#request && !this.#failed) {
-				if (preferences.values.saveRecents && !preferences.privateSession) recents.add(track);
+				if (preferences.values.saveRecents && !preferences.privateSession) {
+					recents.add(track, this.index >= 0 ? this.#queue.playlist : null);
+				}
 				if (import.meta.env?.DEV && import.meta.env.MODE !== "test") {
 					console.debug("SSC playback startup", {
 						prepared,
@@ -422,12 +641,11 @@ class Player {
 				&& toAppError(error).kind === "track_unavailable";
 			this.#resolving = false;
 			if (skip) {
-				const count = this.#order.length;
-				this.#cursor = (this.#cursor + direction + count) % count;
+				this.#queue = this.#queue.at(this.#queue.adjacent(direction, this.repeat));
 				return this.#playCurrent(direction, remaining - 1);
 			}
 			if (!this.#failed && !(error instanceof DOMException && error.name === "AbortError")) {
-				this.#fail(errorText(error));
+				this.#requestFailed(error);
 			}
 			this.#sync();
 		}
@@ -437,19 +655,43 @@ class Player {
 		const audio = this.#audio;
 		if (!audio || !this.#track) return;
 		if (action.action === "toggle") {
+			if (this.#waiting) {
+				this.#automaticAttempts = 0;
+				if (this.autoResume) {
+					this.#waiting = "paused";
+					this.error = null;
+				} else if (Date.now() < this.#retryAt) {
+					this.#waiting = "auto";
+				} else void this.#playCurrent();
+				return;
+			}
 			this.#stopFade();
 			if (this.#resolving) {
 				this.#request++;
 				this.#resolving = false;
 				this.#failed = true;
 				this.#sync();
-			} else if (this.#failed || audio.error) void this.#playCurrent();
-			else if (audio.paused || audio.ended) void audio.play().catch((error: unknown) => (this.error = errorText(error)));
-			else audio.pause();
+			} else if (this.#parked || this.#failed || audio.error) {
+				if (!this.#blocked(this.#track)) void this.#playCurrent();
+			} else if (audio.paused || audio.ended) {
+				this.#pausedByUser = false;
+				void audio.play().catch((error: unknown) => (this.error = errorText(error)));
+			} else {
+				this.#pausedByUser = true;
+				audio.pause();
+			}
 		} else if (action.action === "seek" && action.value !== undefined) {
-			audio.currentTime = Math.max(0, action.value / 1000);
+			if (this.#parked || this.#waiting || this.#restoreSeek) {
+				this.positionMs = Math.max(0, action.value);
+				this.#publish(false);
+			} else {
+				audio.currentTime = Math.max(0, action.value / 1000);
+				this.positionMs = Math.max(0, Math.round(action.value));
+			}
+			this.#save(true);
 		} else if (action.action === "volume" && action.value !== undefined) {
 			this.#volume = Math.max(0, Math.min(100, action.value));
+			try { localStorage.setItem("ssc:volume", String(this.#volume)); } catch { /* Session only. */ }
 			this.applyAudioSettings();
 			this.#sync();
 		}
@@ -457,7 +699,11 @@ class Player {
 
 	#sync = () => {
 		if (this.#resolving) return;
-		if (!this.#failed) this.positionMs = Math.round((this.#audio?.currentTime ?? 0) * 1000);
+		if (this.#parked) {
+			this.#publish(false);
+			return;
+		}
+		if (!this.#failed && !this.#restoreSeek) this.positionMs = Math.round((this.#audio?.currentTime ?? 0) * 1000);
 		const audio = this.#audio;
 		if (this.#local && this.#track && audio && Number.isFinite(audio.duration)) {
 			this.#track.durationMs = Math.round(audio.duration * 1000);
@@ -471,8 +717,8 @@ class Player {
 		if (this.#local) {
 			if (preferences.values.crossfade && preferences.values.autoAdvance && !this.#outgoing
 				&& remaining > 0 && remaining <= 3 && audio.duration > 6 && this.adjacent(1)?.uri !== this.#track?.uri) {
-				this.#cursor = (this.#cursor + 1) % this.#order.length;
-				void this.#playCurrent(1, this.#order.length - 1, remaining);
+				this.#queue = this.#queue.at(this.#queue.adjacent(1, this.repeat));
+				void this.#playCurrent(1, this.#queue.items.length - 1, remaining);
 			}
 			return;
 		}
@@ -501,9 +747,11 @@ class Player {
 			shuffle: this.shuffle,
 			repeat: this.repeat,
 		};
+		this.#save(!playing);
 	}
 
 	#resetSessions() {
+		this.#restoreSeek = false;
 		this.#source++;
 		for (const session of this.#sessions) session.close();
 		this.#sessions.clear();
@@ -586,9 +834,9 @@ class Player {
 					if (!license.length) throw new Error("Spotify returned an empty license.");
 					session.update(license);
 				} catch (error) {
+					this.#rememberLimit(error);
 					if (source !== this.#source) return;
-					const reason = errorText(error);
-					this.#fail(toAppError(error).kind === "playback_limited" ? reason : `FairPlay license failed — ${reason}`);
+					this.#requestFailed(error, "FairPlay license failed — ");
 				} finally {
 					pending.delete(challenge);
 				}
@@ -597,7 +845,7 @@ class Player {
 				if (source === this.#source) this.#fail("WebKit could not use the FairPlay key for this track.");
 			});
 		} catch (error) {
-			if (source === this.#source) this.#fail(errorText(error));
+			if (source === this.#source) this.#requestFailed(error);
 		}
 	}
 }

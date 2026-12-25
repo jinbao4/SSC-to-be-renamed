@@ -1,4 +1,5 @@
 <script lang="ts">
+	import QueueActions from "$lib/components/QueueActions.svelte";
 	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import { errorText, search } from "$lib/api";
 	import { playTrack, prepareTrack } from "$lib/actions";
@@ -77,9 +78,9 @@
 {:else}
 	<ul class="-mx-2 mt-6 transition-opacity duration-200 {loading ? 'opacity-60' : ''}">
 		{#each results as track (track.uri)}
-			<li>
+			<li class="hover:bg-accent flex items-center rounded-lg pr-1">
 				<button
-					class="hover:bg-accent focus-visible:ring-ring/50 flex w-full items-center gap-3 rounded-lg p-2 text-left text-sm transition-colors duration-200 outline-none focus-visible:ring-3"
+					class="hover:bg-accent focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-3 rounded-lg p-2 text-left text-sm transition-colors duration-200 outline-none focus-visible:ring-3"
 					{@attach prepareTrack(track)}
 					onclick={() => playTrack(track)}
 				>
@@ -92,6 +93,7 @@
 					</span>
 					<span class="text-muted-foreground tabular-nums">{formatTime(track.durationMs)}</span>
 				</button>
+				<QueueActions {track} />
 			</li>
 		{/each}
 	</ul>

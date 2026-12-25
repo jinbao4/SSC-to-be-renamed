@@ -5,6 +5,7 @@
 	import { page } from "$app/state";
 	import {
 		LoaderCircle,
+		ListMusic,
 		MicVocal,
 		PanelRight,
 		Pause,
@@ -27,6 +28,12 @@
 
 	const now = $derived(player.now);
 	const off = $derived(!now);
+	const retry = $derived(player.retrySeconds ? formatTime(player.retrySeconds * 1000) : "");
+	const playLabel = $derived(
+		player.autoResume ? `Cancel automatic resume in ${retry}`
+			: retry ? `Resume automatically in ${retry}`
+			: player.buffering ? "Pause while buffering" : now?.playing ? "Pause" : "Play",
+	);
 
 	// The slider builds one entry per step, so it works in whole seconds.
 	// While dragging it follows the pointer, and seeks on release.
@@ -40,7 +47,7 @@
 		player.send({ action: "seek", value: value * 1000 });
 	}
 
-	const volume = $derived(Math.round(now?.volume ?? 50));
+	const volume = $derived(Math.round(now?.volume ?? player.volume));
 	let unmuted = 50;
 
 	function toggleMute() {
@@ -67,7 +74,7 @@
 		<div class="flex items-center gap-2">
 			<IconButton
 				label="Shuffle"
-				disabled={!player.playlistUri}
+				disabled={player.queue.items.length < 2}
 				aria-pressed={player.shuffle}
 				onclick={() => player.toggleShuffle()}><Shuffle /></IconButton
 			>
@@ -78,13 +85,17 @@
 				onclick={() => player.step(-1)}><SkipBack class="size-5 fill-current" /></IconButton
 			>
 			<IconButton
-				label={player.buffering ? "Pause while buffering" : now?.playing ? "Pause" : "Play"}
+				label={playLabel}
 				variant="default"
 				disabled={off}
-				class="bg-foreground text-background hover:bg-foreground mx-1 size-9 hover:scale-105"
+				class="bg-foreground text-background hover:bg-foreground mx-1 h-9 hover:scale-105 {retry ? 'w-auto min-w-14 px-2 text-xs tabular-nums' : 'w-9'}"
 				onclick={() => player.send({ action: "toggle" })}
 			>
-				{#if player.buffering}<LoaderCircle class="size-5 animate-spin" />
+				{#if retry}
+					{#if player.autoResume}<Pause class="size-4 fill-current" />
+					{:else}<Play class="size-4 fill-current" />{/if}
+					{retry}
+				{:else if player.buffering}<LoaderCircle class="size-5 animate-spin" />
 				{:else if now?.playing}<Pause class="size-5 fill-current" />
 				{:else}<Play class="size-5 translate-x-px fill-current" />{/if}
 			</IconButton>
@@ -96,7 +107,7 @@
 			>
 			<IconButton
 				label="Repeat"
-				disabled={!player.playlistUri}
+				disabled={!player.queue.current}
 				aria-pressed={player.repeat}
 				onclick={() => player.toggleRepeat()}><Repeat /></IconButton
 			>
@@ -124,10 +135,16 @@
 			aria-pressed={onLyrics}
 			onclick={() => (onLyrics ? history.back() : goto("/lyrics"))}><MicVocal /></IconButton
 		>
+		<IconButton label="Queue" aria-pressed={ui.queueOpen} onclick={() => ui.queueOpen = !ui.queueOpen}>
+			<ListMusic />
+		</IconButton>
 		<IconButton
 			label="Now playing view"
-			aria-pressed={ui.nowPlayingOpen}
-			onclick={() => (ui.nowPlayingOpen = !ui.nowPlayingOpen)}><PanelRight /></IconButton
+			aria-pressed={!ui.queueOpen && ui.nowPlayingOpen}
+			onclick={() => {
+				ui.nowPlayingOpen = ui.queueOpen || !ui.nowPlayingOpen;
+				ui.queueOpen = false;
+			}}><PanelRight /></IconButton
 		>
 		<IconButton label={volume ? "Mute" : "Unmute"} disabled={off} onclick={toggleMute}>
 			{#if volume}<Volume2 />{:else}<VolumeX />{/if}
@@ -135,7 +152,7 @@
 		<Slider
 			type="single"
 			aria-label="Volume"
-			class="w-24 py-1.5"
+			class="w-24 py-1.5 max-[950px]:w-16 max-[830px]:hidden"
 			disabled={off}
 			max={100}
 			value={volume}

@@ -1,8 +1,16 @@
 import { expect, test } from "bun:test";
 
+function needKey(audio) {
+	const uri = Buffer.from("skd://ab", "utf16le");
+	const initData = Buffer.alloc(4 + uri.length);
+	initData.writeUInt32LE(uri.length);
+	uri.copy(initData, 4);
+	audio.dispatchEvent(Object.assign(new Event("webkitneedkey"), { initData }));
+}
+
 async function withPlayer(run) {
 	let audio, session, attempts = 0;
-	const counts = { sessions: 0, licenses: 0, loads: 0, qualities: [], audio: () => audio };
+	const counts = { sessions: 0, certificates: 0, licenses: 0, loads: 0, qualities: [], audio: () => audio };
 	class AudioStub extends EventTarget {
 		constructor() { super(); audio = this; }
 		paused = true;
@@ -27,7 +35,9 @@ async function withPlayer(run) {
 		Audio: AudioStub,
 		HTMLMediaElement: { HAVE_FUTURE_DATA: 3 },
 		window: {
-			setInterval, clearInterval, WebKitMediaKeys: Keys,
+			setInterval(callback) { counts.tick = callback; return 1; },
+			clearInterval() { delete counts.tick; },
+			WebKitMediaKeys: Keys,
 			__TAURI_INTERNALS__: {
 				async invoke(command, args) {
 					switch (command) {
@@ -42,7 +52,7 @@ async function withPlayer(run) {
 							if (args.uri === "missing") throw { kind: "track_unavailable", message: "Unavailable" };
 							if (args.uri === "offline") throw { kind: "network", message: "Offline" };
 							return { playlistUrl: "mock.m3u8" };
-						case "fairplay_certificate": return [1];
+						case "fairplay_certificate": counts.certificates++; return [1];
 						case "fairplay_license": counts.licenses++; throw { kind: "network", message: "Mock HTTP 403" };
 						default: throw Error(command);
 					}
@@ -69,11 +79,7 @@ test("duplicate player events share a license request and a failed license allow
 		await player.play({ uri: "mock" });
 		expect(player.buffering).toBe(true);
 		expect(player.now.playing).toBe(false);
-		const uri = Buffer.from("skd://ab", "utf16le");
-		const initData = Buffer.alloc(4 + uri.length);
-		initData.writeUInt32LE(uri.length);
-		uri.copy(initData, 4);
-		for (let i = 0; i < 2; i++) audio.dispatchEvent(Object.assign(new Event("webkitneedkey"), { initData }));
+		for (let i = 0; i < 2; i++) needKey(audio);
 		await Bun.sleep(0);
 		expect(counts.sessions).toBe(1);
 		for (let i = 0; i < 2; i++) {
@@ -89,13 +95,72 @@ test("duplicate player events share a license request and a failed license allow
 		player.send({ action: "toggle" });
 		await Bun.sleep(0);
 		expect(attempts()).toBe(2);
-		audio.dispatchEvent(Object.assign(new Event("webkitneedkey"), { initData }));
+		needKey(audio);
 		await Bun.sleep(0);
 		expect(counts.sessions).toBe(2);
 		audio.readyState = 4;
 		audio.dispatchEvent(new Event("playing"));
 		expect(player.now.playing).toBe(true);
 		expect(player.error).toBeNull();
+	}));
+
+test("a license 429 resumes once at the interrupted position and keeps the queue", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const original = Date.now;
+		let now = original();
+		const ipc = window.__TAURI_INTERNALS__;
+		const invoke = ipc.invoke;
+		let licenses = 0;
+		ipc.invoke = async (command, args) => {
+			if (command !== "fairplay_license") return invoke(command, args);
+			licenses++;
+			throw { kind: "playback_limited", message: 60 };
+		};
+		try {
+			Date.now = () => now;
+			await player.playList("original", [{ uri: "first" }, { uri: "test-stream" }], 1);
+			audio.readyState = 4;
+			audio.duration = 180;
+			audio.currentTime = 37.625;
+			audio.dispatchEvent(new Event("playing"));
+			needKey(audio);
+			await Bun.sleep(0);
+			const event = () => Object.assign(new Event("webkitkeymessage"), { message: new Uint8Array([1]) });
+			session().dispatchEvent(event());
+			await Bun.sleep(0);
+			expect(player.retrySeconds).toBe(60);
+			expect(player.autoResume).toBe(true);
+			expect(audio.paused).toBe(true);
+			expect(player.error.match(/429/g)).toHaveLength(1);
+			session().dispatchEvent(event());
+			expect(licenses).toBe(1);
+			expect(attempts()).toBe(1);
+			now += 5_000;
+			counts.tick();
+			await Bun.sleep(0);
+			expect(player.retrySeconds).toBe(55);
+			expect(player.positionMs).toBe(37625);
+			expect(attempts()).toBe(1);
+			audio.currentTime = 0;
+			now += 55_000;
+			counts.tick();
+			counts.tick();
+			await Bun.sleep(0);
+			expect(player.retrySeconds).toBe(0);
+			expect(player.autoResume).toBe(false);
+			expect(player.positionMs).toBe(37625);
+			audio.dispatchEvent(new Event("loadedmetadata"));
+			expect(audio.currentTime).toBe(37.625);
+			expect(player.playlistUri).toBe("original");
+			expect(player.index).toBe(1);
+			expect(audio.paused).toBe(false);
+			counts.tick();
+			await Bun.sleep(0);
+			expect(attempts()).toBe(2);
+			expect(player.error).toBeNull();
+		} finally {
+			Date.now = original;
+		}
 	}));
 
 test("playlist selection, next, previous, automatic advance, repeat and shuffle", () =>
@@ -144,8 +209,8 @@ test("playlist skips unavailable tracks in either direction but respects explici
 		expect(player.error).toBe("Offline");
 	}));
 
-test("a playback cooldown shows the local retry time and stops queue navigation", () =>
-	withPlayer(async (player, audio, session, attempts) => {
+test("pausing a cooldown cancels automatic playback until Play is pressed", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
 		const original = Date.now;
 		const now = new Date(2026, 11, 25, 16, 0, 0).getTime();
 		try {
@@ -153,13 +218,111 @@ test("a playback cooldown shows the local retry time and stops queue navigation"
 			await player.playList("mix", [{ uri: "limited" }, { uri: "B" }]);
 			expect(player.error).toContain("429");
 			expect(player.error).toContain(new Date(now + 90_000).toLocaleTimeString());
+			expect(player.retrySeconds).toBe(90);
+			player.send({ action: "toggle" });
+			expect(player.autoResume).toBe(false);
+			player.prepare({ uri: "C" });
+			await player.play({ uri: "C" });
+			await player.step(1);
 			expect(attempts()).toBe(1);
 			expect(player.index).toBe(0);
 			expect(player.buffering).toBe(false);
 			expect(audio.paused).toBe(true);
+			Date.now = () => now + 90_000;
+			counts.tick();
+			await Bun.sleep(0);
+			expect(attempts()).toBe(1);
+			expect(audio.paused).toBe(true);
+			await player.step(1);
+			expect(attempts()).toBe(2);
+			expect(player.index).toBe(1);
+			expect(player.retrySeconds).toBe(0);
 		} finally {
 			Date.now = original;
 		}
+	}));
+
+test("a new selection replaces a pending resume without an early request", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const original = Date.now;
+		try {
+			await player.playList("mix", [{ uri: "limited" }, { uri: "replacement" }]);
+			player.send({ action: "seek", value: 8000 });
+			await player.step(1);
+			expect(player.positionMs).toBe(0);
+			expect(player.now.track.uri).toBe("replacement");
+			expect(attempts()).toBe(1);
+			Date.now = () => original() + 91_000;
+			counts.tick();
+			await Bun.sleep(0);
+			expect(player.index).toBe(1);
+			expect(attempts()).toBe(2);
+			expect(audio.paused).toBe(false);
+		} finally { Date.now = original; }
+	}));
+
+test("consecutive 429s wait each time and stop after three automatic attempts", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const original = Date.now;
+		let now = original();
+		try {
+			Date.now = () => now;
+			await player.play({ uri: "limited" });
+			for (let i = 1; i <= 3; i++) {
+				expect(player.autoResume).toBe(true);
+				now += 89_000;
+				counts.tick();
+				await Bun.sleep(0);
+				expect(attempts()).toBe(i);
+				now += 1000;
+				counts.tick();
+				await Bun.sleep(0);
+				expect(attempts()).toBe(i + 1);
+			}
+			expect(player.autoResume).toBe(false);
+			now += 90_000;
+			counts.tick();
+			await Bun.sleep(0);
+			expect(attempts()).toBe(4);
+			expect(audio.paused).toBe(true);
+		} finally { Date.now = original; }
+	}));
+
+test("signing out cancels a pending resume", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const original = Date.now;
+		try {
+			await player.play({ uri: "limited" });
+			expect(player.autoResume).toBe(true);
+			player.signedOut();
+			Date.now = () => original() + 91_000;
+			counts.tick();
+			await Bun.sleep(0);
+			expect(player.autoResume).toBe(false);
+			expect(attempts()).toBe(1);
+			expect(audio.paused).toBe(true);
+		} finally { Date.now = original; }
+	}));
+
+test("a 429 during preparation leaves the loaded song and queue intact", () =>
+	withPlayer(async (player, audio, session, attempts) => {
+		await player.playList("mix", [{ uri: "loaded" }, { uri: "limited" }]);
+		audio.readyState = 4;
+		audio.duration = 120;
+		audio.currentTime = 5;
+		audio.dispatchEvent(new Event("playing"));
+		expect(attempts()).toBe(1);
+		player.prepare({ uri: "limited" });
+		await Bun.sleep(0);
+		await player.step(1);
+		expect(attempts()).toBe(2);
+		expect(player.index).toBe(0);
+		expect(player.now.playing).toBe(true);
+		expect(player.retrySeconds).toBe(0);
+		player.send({ action: "toggle" });
+		expect(audio.paused).toBe(true);
+		player.send({ action: "toggle" });
+		expect(audio.paused).toBe(false);
 	}));
 
 test("repeat stops after one pass over an unavailable playlist", () =>
@@ -402,4 +565,26 @@ test("preference choices and switches survive reload, invalid choices and privat
 			if (previous) Object.defineProperty(globalThis, "localStorage", previous);
 			else delete globalThis.localStorage;
 		}
+	}));
+
+test("restoring sign-in leaves playback idle until the listener selects a song", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await Bun.sleep(0);
+		expect(player.checkingSession).toBe(false);
+		expect(player.signedIn).toBe(true);
+		expect(counts.certificates).toBe(0);
+		expect(counts.licenses).toBe(0);
+		expect(attempts()).toBe(0);
+		expect(audio.paused).toBe(true);
+		await player.play({ uri: "after-restore" });
+		expect(counts.certificates).toBe(1);
+	}));
+
+test("a late status reply cannot reverse an explicit sign-out", () =>
+	withPlayer(async (player) => {
+		player.signedOut();
+		await Bun.sleep(0);
+		expect(player.signedIn).toBe(false);
+		expect(player.checkingSession).toBe(false);
+		expect(player.now).toBeNull();
 	}));

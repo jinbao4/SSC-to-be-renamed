@@ -25,7 +25,6 @@
 		spotifyData.recentlyPlayed.length ? spotifyData.recentlyPlayed : recents.entries,
 	);
 	function playSong(index: number) {
-		recents.source = null;
 		void player.playList("", spotifyData.songs, index);
 	}
 

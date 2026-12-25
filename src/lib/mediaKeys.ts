@@ -2,9 +2,10 @@ import { player } from "./player.svelte";
 import { preferences } from "./preferences.svelte";
 
 export function bindMediaKeys(notify: (label: string) => void) {
+	const canPause = () => player.now?.playing || player.buffering || player.autoResume;
 	const commands = {
-		play: () => { if (!player.now?.playing && !player.buffering) player.send({ action: "toggle" }); },
-		pause: () => { if (player.now?.playing || player.buffering) player.send({ action: "toggle" }); },
+		play: () => { if (!canPause()) player.send({ action: "toggle" }); },
+		pause: () => { if (canPause()) player.send({ action: "toggle" }); },
 		nexttrack: () => player.step(1),
 		previoustrack: () => player.step(-1),
 	};
@@ -17,7 +18,7 @@ export function bindMediaKeys(notify: (label: string) => void) {
 	}
 	function key(event: KeyboardEvent) {
 		if (event.repeat || event.defaultPrevented) return;
-		if (event.key === "MediaPlayPause") run(player.now?.playing || player.buffering ? "pause" : "play");
+		if (event.key === "MediaPlayPause") run(canPause() ? "pause" : "play");
 		else if (event.key === "MediaTrackNext") run("nexttrack");
 		else if (event.key === "MediaTrackPrevious") run("previoustrack");
 		else return;

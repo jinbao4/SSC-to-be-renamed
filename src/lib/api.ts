@@ -8,7 +8,7 @@ export const signIn = () => invoke<void>("sign_in");
 
 export const signOut = () => invoke<void>("sign_out");
 
-export const spotifyProfile = () => invoke<{ name: string; image: string | null }>("spotify_profile");
+export const spotifyProfile = () => invoke<{ name: string; image: string | null; account: string | null }>("spotify_profile");
 export const openSpotifyAccount = () => invoke<void>("open_spotify_account");
 
 // Boolean only: whether SSC holds a usable Spotify identity. No token crosses.
@@ -51,7 +51,7 @@ export function errorText(e: unknown): string {
 	if (kind === "playback_limited") {
 		const retry = new Date(Date.now() + message * 1000);
 		const when = message >= 86400 ? retry.toLocaleString() : retry.toLocaleTimeString();
-		return `Spotify is limiting playback (429). Try pressing Play again after ${when}.`;
+		return `Spotify limited playback (429). SSC will accept another attempt at ${when}.`;
 	}
 	return kind === "not_implemented" ? `${message} isn't written yet` : message;
 }
