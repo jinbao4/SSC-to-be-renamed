@@ -56,7 +56,7 @@
 			<Sidebar />
 			<main
 				bind:this={main}
-				class="bg-background @container min-w-0 flex-1 overflow-y-auto rounded-xl p-6 [view-transition-name:page]"
+				class="bg-background @container min-w-0 flex-1 overflow-y-auto rounded-xl p-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [view-transition-name:page]"
 			>
 				{#if player.error}
 					<div transition:slide={{ duration }}>
