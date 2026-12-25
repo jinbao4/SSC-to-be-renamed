@@ -5,9 +5,8 @@
 	import { slide } from "svelte/transition";
 	import { afterNavigate, onNavigate } from "$app/navigation";
 	import { toast } from "svelte-sonner";
-	import NowPlayingPanel from "$lib/components/NowPlayingPanel.svelte";
 	import PlayerBar from "$lib/components/PlayerBar.svelte";
-	import QueuePanel from "$lib/components/QueuePanel.svelte";
+	import SidePanel from "$lib/components/SidePanel.svelte";
 	import Sidebar from "$lib/components/Sidebar.svelte";
 	import Stars from "$lib/components/Stars.svelte";
 	import Ambience from "$lib/components/Ambience.svelte";
@@ -121,7 +120,7 @@
 					class="ml-(--gap) flex min-h-0 shrink-0 rounded-(--panel-radius) max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-2 max-[900px]:z-10 max-[900px]:shadow-2xl"
 					transition:slide={{ axis: "x", duration }}
 				>
-					{#if ui.queueOpen}<QueuePanel />{:else}<NowPlayingPanel />{/if}
+					<SidePanel />
 				</div>
 			{/if}
 		</div>
