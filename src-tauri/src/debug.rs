@@ -32,7 +32,8 @@ pub const WATCH_SCRIPT: &str = r#"
 
   // Counts Spotify's token calls so you can see whether the capture script had
   // anything to catch. It reads no token, only the address, and changes nothing.
-  const tokenUrl = (url) => /\/api\/token|clienttoken/.test(String(url || ""));
+  const tokenUrl = (url) =>
+    /\/(?:api\/token|get_access_token)|clienttoken/i.test(String(url || ""));
   const originalFetch = window.fetch;
   window.fetch = function (...args) {
     if (tokenUrl(typeof args[0] === "string" ? args[0] : args[0]?.url)) debug.tokenRequests++;
@@ -150,9 +151,9 @@ fn token_status(page: &Page) -> String {
         return "token capture: YOUR CAPTURE SCRIPT DID NOT RUN on this page".into();
     }
     let token = if page.got_access_token {
-        "access token parsed"
+        "access token saved in SSC"
     } else {
-        "no access token parsed yet"
+        "no access token saved yet"
     };
     let client = if page.got_client_token {
         "client token seen"
