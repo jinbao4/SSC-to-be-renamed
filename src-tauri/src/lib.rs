@@ -1,6 +1,7 @@
 mod auth;
 mod client;
 mod commands;
+mod debug;
 mod error;
 mod models;
 mod state;
@@ -10,6 +11,10 @@ use commands::{catalog, lyrics, media};
 pub fn run() {
     tauri::Builder::default()
         .manage(state::AppState::new())
+        .setup(|app| {
+            debug::init(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::auth::sign_in,
             commands::auth::sign_out,

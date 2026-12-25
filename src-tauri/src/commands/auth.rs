@@ -1,13 +1,17 @@
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder, webview::PageLoadEvent};
 
 use crate::{
     auth::{CAPTURE_SCRIPT, Identity},
+    debug,
     error::{Error, Result},
     models::NowPlaying,
     state::AppState,
 };
 
 const AUTH_WINDOW: &str = "spotify-auth";
+// Desktop Safari, so open.spotify.com serves its full player instead of the
+// phone layout (which has no player bar).
+const DESKTOP_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15";
 const LOGIN_URL: &str =
     "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F";
 
@@ -31,12 +35,24 @@ pub fn sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let url = LOGIN_URL
         .parse::<tauri::Url>()
         .map_err(|error| Error::Other(error.to_string()))?;
-    let window = WebviewWindowBuilder::new(&app, AUTH_WINDOW, WebviewUrl::External(url))
+    let mut builder = WebviewWindowBuilder::new(&app, AUTH_WINDOW, WebviewUrl::External(url))
         .title("Spotify sign in")
         .inner_size(1024.0, 720.0)
-        .initialization_script(CAPTURE_SCRIPT)
+        .user_agent(DESKTOP_USER_AGENT)
+        .initialization_script(CAPTURE_SCRIPT);
+    if cfg!(debug_assertions) {
+        builder = builder
+            .initialization_script(debug::WATCH_SCRIPT)
+            .on_page_load(|_, page| {
+                if matches!(page.event(), PageLoadEvent::Finished) {
+                    debug::page_loaded(page.url());
+                }
+            });
+    }
+    let window = builder
         .build()
         .map_err(|error| Error::Other(error.to_string()))?;
+    debug::watch(app.clone(), AUTH_WINDOW);
     *state
         .web_player
         .lock()
@@ -85,6 +101,8 @@ pub fn spotify_identity(
         return Err(Error::InvalidInput("invalid Spotify identity"));
     }
 
+    let should_close = !anonymous && !access_token.trim().is_empty();
+
     let mut current = state
         .identity
         .lock()
@@ -99,6 +117,11 @@ pub fn spotify_identity(
             anonymous,
         })
     };
+    drop(current);
+
+    // Leave the window open: it is the only place music plays for now.
+    let _ = should_close;
+
     Ok(())
 }
 

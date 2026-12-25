@@ -26,61 +26,96 @@ pub fn now_ms() -> u64 {
 
 pub const CAPTURE_SCRIPT: &str = r#"
 (() => {
-  if (location.hostname !== "open.spotify.com") return;
   if (window.__sscCaptureInstalled) return;
   window.__sscCaptureInstalled = true;
-  const invoke = (name, args) => window.__TAURI_INTERNALS__?.invoke(name, args).catch((error) => console.error("SSC auth:", error));
+
+  const invoke = (name, args) =>
+    window.__TAURI_INTERNALS__?.invoke(name, args).catch((error) =>
+      console.error("SSC auth:", error)
+    );
+
   const sendIdentity = (value) => {
     if (!value || !value.accessToken) return;
     invoke("spotify_identity", {
       accessToken: value.accessToken,
       clientToken: value.clientToken || "",
       expiresAtMs: value.accessTokenExpirationTimestampMs || Date.now() + 1800000,
-      anonymous: Boolean(value.isAnonymous)
+      anonymous: Boolean(value.isAnonymous),
     });
   };
-  const consume = (url, text) => {
+
+  const consume = (text) => {
     try {
       const body = JSON.parse(text);
-      if (url.includes("/api/token")) sendIdentity(body);
-      if (url.includes("clienttoken") && body.granted_token?.token) {
+      if (body.granted_token?.token) {
         window.__sscClientToken = body.granted_token.token;
-        if (window.__sscLastIdentity) {
-          window.__sscLastIdentity.clientToken = window.__sscClientToken;
-          sendIdentity(window.__sscLastIdentity);
-        }
       }
-      if (url.includes("/api/token") && body.accessToken) {
-        window.__sscLastIdentity = body;
-        body.clientToken = window.__sscClientToken || "";
-        sendIdentity(body);
+
+      const token =
+        body.accessToken ||
+        body.access_token ||
+        body.data?.accessToken ||
+        null;
+
+      if (token) {
+        window.__sscLastIdentity = {
+          accessToken: token,
+          clientToken: body.clientToken || window.__sscClientToken || "",
+          accessTokenExpirationTimestampMs:
+            body.accessTokenExpirationTimestampMs || Date.now() + 1800000,
+          isAnonymous: Boolean(body.isAnonymous),
+        };
+        sendIdentity(window.__sscLastIdentity);
+      } else if (window.__sscLastIdentity && window.__sscClientToken) {
+        window.__sscLastIdentity.clientToken = window.__sscClientToken;
+        sendIdentity(window.__sscLastIdentity);
       }
     } catch (_) {}
   };
+
   const originalFetch = window.fetch;
   window.fetch = function (...args) {
     const url = typeof args[0] === "string" ? args[0] : args[0]?.url || "";
     const result = originalFetch.apply(this, args);
-    if (url.includes("/api/token") || url.includes("clienttoken")) {
-      result.then((response) => response.clone().text()).then((text) => consume(url, text)).catch(() => {});
+    if (
+      url.includes("/api/token") ||
+      url.includes("clienttoken") ||
+      url.includes("open.spotify.com")
+    ) {
+      result
+        .then((response) => response.clone().text())
+        .then((text) => consume(text))
+        .catch(() => {});
     }
     return result;
   };
+
   const originalOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url) {
     const target = String(url);
-    if (target.includes("/api/token") || target.includes("clienttoken")) {
-      this.addEventListener("load", () => consume(target, this.responseText));
+    if (
+      target.includes("/api/token") ||
+      target.includes("clienttoken") ||
+      target.includes("open.spotify.com")
+    ) {
+      this.addEventListener("load", () => consume(this.responseText));
     }
     return originalOpen.apply(this, arguments);
   };
 
-  const text = (selector) => document.querySelector(selector)?.textContent?.trim() || "";
+  const text = (selector) =>
+    document.querySelector(selector)?.textContent?.trim() || "";
+
   const seconds = (value) => {
     const parts = value.split(":").map(Number);
-    return parts.reduce((total, part) => total * 60 + (Number.isFinite(part) ? part : 0), 0);
+    return parts.reduce(
+      (total, part) => total * 60 + (Number.isFinite(part) ? part : 0),
+      0
+    );
   };
+
   const snapshot = () => {
+    if (location.hostname !== "open.spotify.com") return;
     const widget = document.querySelector('[data-testid="now-playing-widget"]');
     const link = widget?.querySelector('a[href*="/track/"]');
     const title = link?.textContent?.trim();
@@ -90,13 +125,16 @@ pub const CAPTURE_SCRIPT: &str = r#"
       return;
     }
     const artist = [...(widget?.querySelectorAll('a[href*="/artist/"]') || [])]
-      .map((node) => node.textContent?.trim()).filter(Boolean).join(", ");
+      .map((node) => node.textContent?.trim())
+      .filter(Boolean)
+      .join(", ");
     const durationText = text('[data-testid="playback-duration"]');
     const positionText = text('[data-testid="playback-position"]');
     const pause = document.querySelector('[data-testid="control-button-playpause"]');
     const volume = document.querySelector('input[data-testid="volume-bar"]');
     const shuffle = document.querySelector('[data-testid="control-button-shuffle"]');
     const repeat = document.querySelector('[data-testid="control-button-repeat"]');
+
     invoke("spotify_playback_update", {
       stateUpdate: {
         track: {
@@ -105,16 +143,19 @@ pub const CAPTURE_SCRIPT: &str = r#"
           artist,
           album: "",
           durationMs: Math.round(seconds(durationText) * 1000),
-          artwork: widget?.querySelector("img")?.src || null
+          artwork: widget?.querySelector("img")?.src || null,
         },
-        playing: (pause?.getAttribute("aria-label") || "").toLowerCase().includes("pause"),
+        playing: (pause?.getAttribute("aria-label") || "")
+          .toLowerCase()
+          .includes("pause"),
         positionMs: Math.round(seconds(positionText) * 1000),
         volume: Math.round(Number(volume?.value || 50)),
         shuffle: shuffle?.getAttribute("aria-pressed") === "true",
-        repeat: repeat?.getAttribute("aria-pressed") === "true"
-      }
+        repeat: repeat?.getAttribute("aria-pressed") === "true",
+      },
     });
   };
+
   setInterval(snapshot, 1000);
   document.addEventListener("click", () => setTimeout(snapshot, 250));
 })();
