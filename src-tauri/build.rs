@@ -7,6 +7,7 @@ fn main() {
         "spotify_identity",
         "spotify_playback_update",
         "now_playing",
+        "auth_status",
         "resolve_media",
         "fairplay_certificate",
         "fairplay_license",
