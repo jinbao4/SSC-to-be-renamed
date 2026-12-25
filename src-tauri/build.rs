@@ -5,10 +5,9 @@ fn main() {
         "sign_in",
         "sign_out",
         "spotify_identity",
-        "spotify_playback_update",
-        "now_playing",
-        "player_control",
-        "play_uri",
+        "resolve_media",
+        "fairplay_certificate",
+        "fairplay_license",
         "get_lyrics",
         "search",
     ];

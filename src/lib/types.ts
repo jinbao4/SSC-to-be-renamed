@@ -22,11 +22,6 @@ export interface Lyrics {
 	plain: string | null;
 }
 
-export type PlayerAction =
-	| { action: "toggle" | "next" | "previous" }
-	| { action: "seek" | "volume"; value: number }
-	| { action: "shuffle" | "repeat"; value: boolean };
-
 export interface AppError {
 	kind: "not_implemented" | "invalid_input" | "network" | "other";
 	message: string;

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Pause, Play, Repeat, Shuffle, SkipBack, SkipForward, Volume2 } from "@lucide/svelte";
+	import { Pause, Play, Volume2 } from "@lucide/svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { formatTime } from "$lib/lrc";
 	import { player } from "$lib/player.svelte";
@@ -21,20 +21,10 @@
 
 	<div class="flex flex-col items-center gap-1">
 		<div class="flex items-center gap-1">
-			<Button variant="ghost" size="icon" aria-label="Shuffle" aria-pressed={now?.shuffle ?? false} disabled={off}
-				class="aria-pressed:text-foreground text-muted-foreground"
-				onclick={() => player.send({ action: "shuffle", value: !now?.shuffle })}><Shuffle /></Button>
-			<Button variant="ghost" size="icon" aria-label="Previous" disabled={off}
-				onclick={() => player.send({ action: "previous" })}><SkipBack /></Button>
 			<Button size="icon" aria-label={now?.playing ? "Pause" : "Play"} disabled={off}
 				onclick={() => player.send({ action: "toggle" })}>
 				{#if now?.playing}<Pause />{:else}<Play />{/if}
 			</Button>
-			<Button variant="ghost" size="icon" aria-label="Next" disabled={off}
-				onclick={() => player.send({ action: "next" })}><SkipForward /></Button>
-			<Button variant="ghost" size="icon" aria-label="Repeat" aria-pressed={now?.repeat ?? false} disabled={off}
-				class="aria-pressed:text-foreground text-muted-foreground"
-				onclick={() => player.send({ action: "repeat", value: !now?.repeat })}><Repeat /></Button>
 		</div>
 		<div class="text-muted-foreground flex w-full items-center gap-2 text-xs tabular-nums">
 			<span>{formatTime(player.positionMs)}</span>
