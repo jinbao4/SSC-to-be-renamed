@@ -61,6 +61,19 @@ function savedVolume() {
 // don't ask for one.
 const QUICK_SKIP_MS = 1000;
 const SKIP_PAUSE_MS = 500;
+// Songs that have played stay loaded for a while, so going back to one is
+// instant and doesn't use another license.
+const KEEP_SONGS = 3;
+const KEEP_MS = 15 * 60_000;
+
+interface KeptSong {
+	uri: string;
+	audio: WebKitAudio;
+	sessions: Set<WebKitMediaSession>;
+	assets: Set<string>;
+	source: number;
+	until: number;
+}
 
 class Player {
 	now = $state<NowPlaying | null>(null);
@@ -193,6 +206,9 @@ class Player {
 	#track?: Track;
 	#request = 0;
 	#source = 0;
+	#sources = 0;
+	#kept: KeptSong[] = [];
+	#returned = false;
 	#sessions = new Set<WebKitMediaSession>();
 	#sessionAssets = new Set<string>();
 	#failed = $state(false);
@@ -245,7 +261,7 @@ class Player {
 	};
 
 	#blocked(track: Track) {
-		if (this.autoResume || isLocal(track.uri) || Date.now() >= this.#retryAt) return false;
+		if (this.autoResume || isLocal(track.uri) || this.#isKept(track.uri) || Date.now() >= this.#retryAt) return false;
 		if (!this.#failed && this.#track?.uri === track.uri && this.#audio?.src && !this.#audio.error) return false;
 		this.error = errorText({ kind: "playback_limited", message: {
 			seconds: (this.#retryAt - Date.now()) / 1000, estimated: this.#estimated,
@@ -295,7 +311,7 @@ class Player {
 	prepare(track?: Track) {
 		if (Date.now() < this.#retryAt) return;
 		if (!preferences.values.preload || !track || !this.signedIn || this.#resolving || this.buffering) return;
-		if (isLocal(track.uri) || this.#track?.uri === track.uri) return;
+		if (isLocal(track.uri) || this.#track?.uri === track.uri || this.#isKept(track.uri)) return;
 		this.#lookup(track.uri);
 	}
 
@@ -303,6 +319,70 @@ class Player {
 		this.#prepared.clear();
 		this.#nextPrepared = "";
 		this.#certificate = undefined;
+	}
+
+	#newStream() {
+		const audio = new Audio() as WebKitAudio;
+		audio.preload = "auto";
+		audio.addEventListener("webkitneedkey", (event) => {
+			void this.#onNeedKey(audio, event as WebKitNeedKeyEvent);
+		});
+		this.#listen(audio, true);
+		return audio;
+	}
+
+	#isKept(uri: string) {
+		return this.#kept.some((song) => song.uri === uri && song.until > performance.now() && !song.audio.error);
+	}
+
+	#unload(song: KeptSong) {
+		for (const session of song.sessions) session.close();
+		song.audio.pause();
+		song.audio.removeAttribute("src");
+		song.audio.load();
+	}
+
+	// Set the current song aside if it has really played, and bring `uri` back if
+	// it was set aside earlier. Returns whether `uri` is loaded and ready to play.
+	#swap(uri: string) {
+		const back = this.#isKept(uri) ? this.#kept.find((song) => song.uri === uri) : undefined;
+		const audio = this.#stream;
+		const played = audio && this.#audio === audio && this.#track && this.#track.uri !== uri && !this.#failed
+			&& !audio.error && audio.readyState > 0 && this.#sessions.size > 0
+			&& (audio.currentTime > 0 || this.#returned);
+		if (played) {
+			this.#listen(audio, false);
+			audio.pause();
+			this.#kept.push({
+				uri: this.#track!.uri, audio, sessions: this.#sessions, assets: this.#sessionAssets,
+				source: this.#source, until: performance.now() + KEEP_MS,
+			});
+			this.#sessions = new Set();
+			this.#sessionAssets = new Set();
+		}
+		this.#resetSessions();
+		const spare = this.#kept.filter((song) => song !== back && song.uri !== uri && song.until > performance.now());
+		const keep = spare.slice(-KEEP_SONGS);
+		for (const song of this.#kept) if (song !== back && !keep.includes(song)) this.#unload(song);
+		this.#kept = keep;
+		if (back) {
+			if (audio && !played) {
+				this.#listen(audio, false);
+				audio.pause();
+				audio.removeAttribute("src");
+				audio.load();
+			}
+			this.#sessions = back.sessions;
+			this.#sessionAssets = back.assets;
+			this.#source = back.source;
+			this.#stream = back.audio;
+			this.#listen(back.audio, true);
+		} else if (played) {
+			this.#stream = this.#newStream();
+		}
+		this.#returned = Boolean(back);
+		if (back || played) this.#audio = this.#stream;
+		return Boolean(back);
 	}
 
 	#listen(audio: WebKitAudio, active: boolean) {
@@ -318,21 +398,16 @@ class Player {
 
 	start() {
 		if (typeof Audio === "undefined") return () => {};
-		const audio = new Audio() as WebKitAudio;
-		audio.preload = "auto";
+		let live = true;
 		this.#retryAt = 0;
 		this.#updateWait();
 		this.#slowUntil = 0;
 		this.#lastSkip = -Infinity;
-		this.#stream = this.#audio = audio;
+		this.#stream = this.#audio = this.#newStream();
 		this.applyAudioSettings();
-		this.#listen(audio, true);
 		window.addEventListener?.("pagehide", this.#onHide);
 		window.addEventListener?.("ssc-quit", this.#onQuit);
 		if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.#onHide);
-		audio.addEventListener("webkitneedkey", (event) => {
-			void this.#onNeedKey(audio, event as WebKitNeedKeyEvent);
-		});
 		this.checkingSession = true;
 		let checking = false;
 		const syncSpotify = async () => {
@@ -340,7 +415,7 @@ class Player {
 			if (checking) return;
 			checking = true;
 			const generation = this.#authGeneration;
-			const current = () => audio === this.#stream && generation === this.#authGeneration;
+			const current = () => live && generation === this.#authGeneration;
 			try {
 				const signedIn = await authStatus();
 				if (!current()) return;
@@ -371,6 +446,7 @@ class Player {
 		const syncInterval = window.setInterval(() => void syncSpotify(), 1000);
 		return () => {
 			this.checkpoint(true);
+			live = false;
 			window.removeEventListener?.("pagehide", this.#onHide);
 			window.removeEventListener?.("ssc-quit", this.#onQuit);
 			if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.#onHide);
@@ -378,7 +454,7 @@ class Player {
 			this.#account = null;
 			this.signedIn = false;
 			this.#resetPlayback();
-			this.#listen(audio, false);
+			if (this.#stream) this.#listen(this.#stream, false);
 			this.#stream = undefined;
 			this.#audio = undefined;
 		};
@@ -403,6 +479,8 @@ class Player {
 		this.#resolving = false;
 		this.#clearPrepared();
 		this.#resetSessions();
+		for (const song of this.#kept) this.#unload(song);
+		this.#kept = [];
 		this.#track = undefined;
 		this.#queue = new Queue();
 		this.#cleared = null;
@@ -579,7 +657,7 @@ class Player {
 		if (!restoring) this.#automaticAttempts = 0;
 		// Picking a different song during the countdown replaces the pending
 		// selection. It must not make another request or inherit the old seek.
-		if (this.autoResume && Date.now() < this.#retryAt && !isLocal(track.uri)) {
+		if (this.autoResume && Date.now() < this.#retryAt && !isLocal(track.uri) && !this.#isKept(track.uri)) {
 			this.#track = track;
 			if (!restoring) this.positionMs = 0;
 			this.#publish(false);
@@ -605,14 +683,26 @@ class Player {
 		try {
 			if (!this.#audio) throw new Error("The audio player is not ready.");
 			this.#resolving = true;
-			this.#resetSessions();
-			this.#failed = false;
 			if (isLocal(track.uri)) {
+				this.#resetSessions();
+				this.#failed = false;
 				await this.#playFile(track, fade);
 				return;
 			}
 			this.#closeLocal();
+			const kept = this.#swap(track.uri);
+			this.#failed = false;
 			this.applyAudioSettings();
+			if (kept) {
+				this.#track = track;
+				if (!restoring) this.positionMs = 0;
+				this.#audio.currentTime = this.positionMs / 1000;
+				this.#resolving = false;
+				this.#publish(false);
+				await this.#audio.play();
+				if (request === this.#request) this.#played(track);
+				return;
+			}
 			this.#audio.pause();
 			if (this.#audio.src || this.#audio.error) {
 				this.#audio.removeAttribute("src");
@@ -642,9 +732,7 @@ class Player {
 			this.#publish(false);
 			await this.#audio.play();
 			if (request === this.#request && !this.#failed) {
-				if (preferences.values.saveRecents && !preferences.privateSession) {
-					recents.add(track, this.index >= 0 ? this.#queue.playlist : null);
-				}
+				this.#played(track);
 				if (import.meta.env?.DEV && import.meta.env.MODE !== "test") {
 					console.debug("SSC playback startup", {
 						prepared,
@@ -667,6 +755,12 @@ class Player {
 				this.#requestFailed(error);
 			}
 			this.#sync();
+		}
+	}
+
+	#played(track: Track) {
+		if (preferences.values.saveRecents && !preferences.privateSession) {
+			recents.add(track, this.index >= 0 ? this.#queue.playlist : null);
 		}
 	}
 
@@ -771,7 +865,7 @@ class Player {
 
 	#resetSessions() {
 		this.#restoreSeek = false;
-		this.#source++;
+		this.#source = ++this.#sources;
 		for (const session of this.#sessions) session.close();
 		this.#sessions.clear();
 		this.#sessionAssets.clear();

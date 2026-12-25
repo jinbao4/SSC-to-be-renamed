@@ -310,6 +310,79 @@ test("skipping quickly loads only the song the user stops on", () =>
 		expect(audio.paused).toBe(false);
 	}));
 
+// Pretend the current song has its license and has been playing.
+async function listenTo(counts, session) {
+	const audio = counts.audio();
+	needKey(audio);
+	await Bun.sleep(0);
+	audio.readyState = 4;
+	audio.duration = 180;
+	audio.currentTime = 40;
+	audio.dispatchEvent(new Event("playing"));
+	return { audio, session: session() };
+}
+
+test("going back to a song that played doesn't load it again", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
+		const first = await listenTo(counts, session);
+		let closed = 0;
+		first.session.close = () => closed++;
+		await player.step(1);
+		expect(first.audio.paused).toBe(true);
+		const second = await listenTo(counts, session);
+		expect(second.audio).not.toBe(first.audio);
+		expect(player.now.playing).toBe(true);
+		// The song that was set aside can't change what's shown.
+		first.audio.dispatchEvent(new Event("ended"));
+		expect(player.now.track.uri).toBe("B");
+		const sessions = counts.sessions;
+		await player.step(-1);
+		await player.step(1);
+		await player.step(-1);
+		expect(player.now.track.uri).toBe("A");
+		expect(player.now.playing).toBe(true);
+		expect(player.positionMs).toBe(0);
+		expect(first.audio.paused).toBe(false);
+		expect(second.audio.paused).toBe(true);
+		expect([attempts(), counts.sessions, closed]).toEqual([2, sessions, 0]);
+		player.signedOut();
+		expect(closed).toBe(1);
+		expect(first.audio.paused).toBe(true);
+	}));
+
+test("only the last three songs stay loaded", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await player.playList("mix", ["A", "B", "C", "D", "E"].map((uri) => ({ uri })));
+		const songs = [await listenTo(counts, session)];
+		let closed = 0;
+		songs[0].session.close = () => closed++;
+		for (let i = 0; i < 4; i++) {
+			await player.step(1);
+			songs.push(await listenTo(counts, session));
+		}
+		expect(closed).toBe(1);
+		expect(attempts()).toBe(5);
+		await player.jumpTo(1);
+		expect(attempts()).toBe(5);
+		await player.jumpTo(0);
+		expect(attempts()).toBe(6);
+	}));
+
+test("a loaded song still plays during a 429 wait", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await player.playList("mix", [{ uri: "A" }, { uri: "limited" }]);
+		const first = await listenTo(counts, session);
+		await player.step(1);
+		expect(player.autoResume).toBe(true);
+		await player.step(-1);
+		expect(player.now.track.uri).toBe("A");
+		expect(player.autoResume).toBe(false);
+		expect(player.error).toBeNull();
+		expect(first.audio.paused).toBe(false);
+		expect(attempts()).toBe(2);
+	}));
+
 test("a single skip loads without a pause", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
 		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
