@@ -4,6 +4,10 @@ import type { AppError, Lyrics, NowPlaying, PlayerAction, Track } from "./types"
 
 export const nowPlaying = () => invoke<NowPlaying | null>("now_playing");
 
+export const signIn = () => invoke<void>("sign_in");
+
+export const signOut = () => invoke<void>("sign_out");
+
 export const playerControl = (action: PlayerAction) => invoke<void>("player_control", { action });
 
 export const playUri = (uri: string) => invoke<void>("play_uri", { uri });

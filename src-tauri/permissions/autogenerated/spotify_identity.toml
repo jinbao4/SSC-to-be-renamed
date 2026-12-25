@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spotify-identity"
+description = "Enables the spotify_identity command without any pre-configured scope."
+commands.allow = ["spotify_identity"]
+
+[[permission]]
+identifier = "deny-spotify-identity"
+description = "Denies the spotify_identity command without any pre-configured scope."
+commands.deny = ["spotify_identity"]
