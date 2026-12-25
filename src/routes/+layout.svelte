@@ -44,6 +44,16 @@
 		else spotifyData.clear();
 	});
 
+	// Bring back the last queue, paused, once Spotify says whose it is.
+	$effect(() => {
+		const account = spotifyData.profile?.account;
+		if (account && player.signedIn) untrack(() => player.connectAccount(account));
+	});
+	$effect(() => {
+		void [preferences.values.rememberQueue, preferences.privateSession];
+		untrack(() => player.updateHistorySettings());
+	});
+
 	// Derived, so it only fires when the song changes and not on every time update.
 	const playing = $derived(player.now?.track.uri);
 	$effect(() => {

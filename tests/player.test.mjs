@@ -383,6 +383,46 @@ test("a loaded song still plays during a 429 wait", () =>
 		expect(attempts()).toBe(2);
 	}));
 
+test("the queue comes back paused after a restart, for the same account only", async () => {
+	const saved = new Map();
+	const storage = globalThis.localStorage;
+	globalThis.localStorage = {
+		getItem: (key) => saved.get(key) ?? null,
+		setItem: (key, value) => saved.set(key, String(value)),
+		removeItem: (key) => saved.delete(key),
+	};
+	const song = (id) => ({
+		uri: `spotify:track:${id}`, title: id, artist: "Someone", album: "Album", durationMs: 180_000, artwork: null,
+	});
+	try {
+		await withPlayer(async (player, audio) => {
+			await Bun.sleep(0);
+			player.connectAccount("me");
+			await player.playList("", [song("one"), song("two")], 1);
+			audio.readyState = 4;
+			audio.currentTime = 42;
+			audio.dispatchEvent(new Event("timeupdate"));
+		});
+		await withPlayer(async (player) => {
+			await Bun.sleep(0);
+			player.connectAccount("someone else");
+			expect(player.now).toBeNull();
+		});
+		await withPlayer(async (player, audio, session, attempts) => {
+			await Bun.sleep(0);
+			player.connectAccount("me");
+			expect(player.now.track.title).toBe("two");
+			expect(player.positionMs).toBe(42_000);
+			expect(player.now.playing).toBe(false);
+			expect(attempts()).toBe(0);
+			player.updateHistorySettings();
+			expect(saved.has("ssc:queue:v1")).toBe(true);
+		});
+	} finally {
+		globalThis.localStorage = storage;
+	}
+});
+
 test("a single skip loads without a pause", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
 		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
