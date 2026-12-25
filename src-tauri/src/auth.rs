@@ -31,27 +31,53 @@ pub const CAPTURE_SCRIPT: &str = r#"
 
   const sendIdentity = (value) => {
     if (!value || !value.accessToken) return Promise.resolve(false);
+    const identity = {
+      ...value,
+      clientToken: value.clientToken || window.__sscClientToken || "",
+    };
     const pending = window.__TAURI_INTERNALS__?.invoke("spotify_identity", {
-      accessToken: value.accessToken,
-      clientToken: value.clientToken || "",
-      expiresAtMs: value.accessTokenExpirationTimestampMs || Date.now() + 1800000,
-      anonymous: Boolean(value.isAnonymous),
+      accessToken: identity.accessToken,
+      clientToken: identity.clientToken,
+      expiresAtMs: identity.accessTokenExpirationTimestampMs || Date.now() + 1800000,
+      anonymous: Boolean(identity.isAnonymous),
     });
     if (!pending || typeof pending.then !== "function") {
       console.error("SSC auth: identity could not be sent to SSC");
       return Promise.resolve(false);
     }
     return pending.then(() => {
-      if (value.isAnonymous) {
+      if (identity.isAnonymous) {
         delete window.__sscLastIdentity;
+      } else if (!identity.clientToken && window.__sscClientToken) {
+        return sendIdentity({ ...identity, clientToken: window.__sscClientToken });
       } else {
-        window.__sscLastIdentity = value;
+        window.__sscLastIdentity = identity;
       }
       return true;
     }).catch((error) => {
       console.error("SSC auth: identity was not saved by SSC", error);
       return false;
     });
+  };
+
+  const captureBearer = (url, headers) => {
+    try {
+      const host = new URL(url, location.href).hostname;
+      if (
+        !host.endsWith(".spotify.com") ||
+        !document.querySelector('[data-testid="user-widget-link"]')
+      ) return;
+      const authorization = new Headers(headers).get("authorization") || "";
+      const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+      if (!token) return;
+      if (window.__sscDebug) window.__sscDebug.bearerRequests++;
+      sendIdentity({
+        accessToken: token,
+        clientToken: window.__sscClientToken || "",
+        accessTokenExpirationTimestampMs: Date.now() + 1800000,
+        isAnonymous: false,
+      });
+    } catch (_) {}
   };
 
   const findToken = (value, names) => {
@@ -133,6 +159,7 @@ pub const CAPTURE_SCRIPT: &str = r#"
   const originalFetch = window.fetch;
   window.fetch = function (...args) {
     const url = typeof args[0] === "string" ? args[0] : args[0]?.url || "";
+    captureBearer(url, args[1]?.headers || args[0]?.headers || {});
     const result = originalFetch.apply(this, args);
     if (
       url.includes("/api/token") ||
@@ -150,6 +177,7 @@ pub const CAPTURE_SCRIPT: &str = r#"
   const originalOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url) {
     const target = String(url);
+    this.__sscUrl = target;
     if (
       target.includes("/api/token") ||
       target.includes("clienttoken") ||
@@ -158,6 +186,14 @@ pub const CAPTURE_SCRIPT: &str = r#"
       this.addEventListener("load", () => consume(this.responseText));
     }
     return originalOpen.apply(this, arguments);
+  };
+
+  const originalSetRequestHeader = XMLHttpRequest.prototype.setRequestHeader;
+  XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+    if (String(name).toLowerCase() === "authorization") {
+      captureBearer(this.__sscUrl || location.href, [[name, value]]);
+    }
+    return originalSetRequestHeader.apply(this, arguments);
   };
 
   const text = (selector) =>

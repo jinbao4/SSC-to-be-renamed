@@ -26,7 +26,7 @@ pub const WATCH_SCRIPT: &str = r#"
   if (location.hostname !== "open.spotify.com" || window.__sscDebug) return;
   const debug = (window.__sscDebug = {
     drm: null, keyRequests: [], playClicks: 0, plays: 0, started: 0, failures: [], media: new Set(),
-    tokenRequests: 0,
+    tokenRequests: 0, bearerRequests: 0,
   });
   const note = (list, value) => { if (!list.includes(value) && list.length < 10) list.push(value); };
 
@@ -93,6 +93,7 @@ const PROBE: &str = r#"
     watching: !!debug,
     captureInstalled: !!window.__sscCaptureInstalled,
     tokenRequests: debug?.tokenRequests ?? 0,
+    bearerRequests: debug?.bearerRequests ?? 0,
     gotAccessToken: !!window.__sscLastIdentity,
     gotClientToken: !!window.__sscClientToken,
     tokenResponseKeys: window.__sscLastTokenResponseKeys ?? [],
@@ -123,7 +124,9 @@ struct Page {
     capture_installed: bool,
     /// How many Spotify token calls this page made while the script watched.
     token_requests: u32,
-    /// Did the capture script parse an access token out of a reply?
+    /// How many signed-in Spotify API requests carried a bearer token.
+    bearer_requests: u32,
+    /// Did SSC accept and store the signed-in access token?
     got_access_token: bool,
     got_client_token: bool,
     token_response_keys: Vec<String>,
@@ -161,8 +164,8 @@ fn token_status(page: &Page) -> String {
         "no client token yet"
     };
     format!(
-        "token capture: script ran, {} token request(s) seen, {token}, {client}",
-        page.token_requests
+        "token capture: script ran, {} token request(s), {} authenticated bearer request(s), {token}, {client}",
+        page.token_requests, page.bearer_requests
     )
 }
 
