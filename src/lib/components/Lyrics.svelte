@@ -21,7 +21,7 @@
 	import { onDestroy, untrack } from "svelte";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { errorText } from "$lib/api";
-	import { activeLine, parseLrc, sungWords } from "$lib/lrc";
+	import { activeLine, parseLrc, singingPace, sungWords } from "$lib/lrc";
 	import { player } from "$lib/player.svelte";
 	import { cn } from "$lib/utils";
 
@@ -40,6 +40,7 @@
 
 	const uri = $derived(player.now?.track.uri);
 	const lines = $derived(lyrics?.synced ? parseLrc(lyrics.synced) : []);
+	const pace = $derived(lines[active] ? singingPace(lines[active], lines[active + 1]?.timeMs ?? Infinity) : 0);
 
 	$effect(() => {
 		const track = uri ? untrack(() => player.now?.track) : undefined;
@@ -94,7 +95,7 @@
 		// Nothing is sung yet, so keep the opening lines easy to read.
 		if (active < 0) return `opacity:${Math.max(0.5, 1 - index * 0.12)}`;
 		const away = Math.abs(index - active);
-		return `opacity:${Math.max(0.3, 0.7 - away * 0.08)};filter:blur(${Math.min((away - 1) * 0.5, 2)}px)`;
+		return `opacity:${Math.max(0.22, 0.6 - away * 0.1)};filter:blur(${Math.min((away - 1) * 0.7, 2.5)}px)`;
 	}
 </script>
 
@@ -108,7 +109,8 @@
 		role="group"
 		aria-label="Lyrics"
 		class={cn(
-			"relative flex flex-col items-start gap-[0.6em] overflow-y-auto text-2xl leading-tight font-bold tracking-tight [mask-image:linear-gradient(transparent,#000_var(--fade),#000_65%,transparent)]",
+			// The side padding gives the glow room, so it isn't cut off at the edge.
+			"relative -mx-4 flex flex-col items-start gap-[0.7em] overflow-x-hidden overflow-y-auto px-4 text-2xl leading-tight font-extrabold tracking-tight [mask-image:linear-gradient(transparent,#000_var(--fade),#000_60%,#0008_80%,transparent)]",
 			atTop ? "[--fade:0%]" : "[--fade:15%]",
 			className,
 		)}
@@ -121,11 +123,14 @@
 					browsing = false;
 					player.send({ action: "seek", value: line.timeMs });
 				}}
-				class="focus-visible:ring-ring/50 shrink-0 origin-left scale-95 rounded-md text-left transition-[opacity,filter,scale] duration-500 ease-out outline-none last:mb-[60%] hover:opacity-100! hover:blur-none! focus-visible:ring-3 aria-[current=true]:scale-100"
+				class="focus-visible:ring-ring/50 shrink-0 origin-left scale-90 rounded-md text-left transition-[opacity,filter,scale] duration-600 ease-[cubic-bezier(0.2,0.9,0.3,1)] outline-none last:mb-[60%] hover:opacity-100! hover:blur-none! focus-visible:ring-3 aria-[current=true]:scale-100"
 			>
 				{#if line.text}
 					{#each line.text.split(/\s+/) as word, w (w)}
-						<span class={["lyric-word", { sung: i < active || (i === active && w < sung) }]}>{word}{" "}</span>
+						<span
+							class={["lyric-word", { sung: i < active || (i === active && w < sung), now: i === active && w === sung - 1 }]}
+							style:--sweep={i === active ? `${Math.round((word.length + 1) * pace)}ms` : undefined}>{word}</span
+						>{" "}
 					{/each}
 				{:else}
 					<span class="sr-only">Instrumental</span>
@@ -153,16 +158,31 @@
 {/if}
 
 <style>
+	/* The colour sweeps across each word as it's sung. */
 	.lyric-word {
-		color: color-mix(in oklab, var(--foreground) 55%, transparent);
+		--dim: color-mix(in oklab, var(--foreground) 45%, transparent);
+		display: inline-block;
+		margin-block: -0.15em;
+		padding-block: 0.15em;
+		color: transparent;
+		background: linear-gradient(90deg, var(--foreground) 40%, var(--dim) 60%) 100% 0 / 250% 100% no-repeat;
+		background-clip: text;
 		transition:
-			color 350ms ease-out,
-			text-shadow 600ms ease-out;
+			background-position var(--sweep, 300ms) linear,
+			translate 500ms ease-out,
+			scale 500ms ease-out,
+			filter 900ms ease-out;
 	}
 	.lyric-word.sung {
-		color: var(--foreground);
+		background-position: 0 0;
 	}
 	[aria-current="true"] .lyric-word.sung {
-		text-shadow: 0 0 0.7em color-mix(in oklab, var(--foreground) 40%, transparent);
+		filter: drop-shadow(0 0 0.35em color-mix(in oklab, var(--foreground) 35%, transparent));
+	}
+	[aria-current="true"] .lyric-word.now {
+		translate: 0 -0.06em;
+		scale: 1.04;
+		filter: drop-shadow(0 0 0.45em color-mix(in oklab, var(--foreground) 70%, transparent));
+		transition-duration: var(--sweep, 300ms), 250ms, 250ms, 250ms;
 	}
 </style>

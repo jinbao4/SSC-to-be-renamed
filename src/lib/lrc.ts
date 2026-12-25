@@ -32,15 +32,19 @@ export function formatTime(ms: number): string {
 	return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+/** Milliseconds each character of a line takes to sing, at no slower than an easy pace. */
+export function singingPace(line: LyricLine, nextMs: number): number {
+	const total = line.text.split(/\s+/).filter(Boolean).join(" ").length + 1;
+	return Math.min((nextMs - line.timeMs) * 0.9, 500 + total * 110) / total;
+}
+
 /**
  * How many of a line's words have been sung. LRC only times whole lines, so words are
- * spread over the line by length, at no slower than an easy singing pace.
+ * spread over the line by length.
  */
 export function sungWords(line: LyricLine, nextMs: number, positionMs: number): number {
 	const words = line.text.split(/\s+/).filter(Boolean);
-	const total = words.join(" ").length + 1;
-	const duration = Math.min((nextMs - line.timeMs) * 0.9, 500 + total * 110);
-	const reached = ((positionMs - line.timeMs) / duration) * total;
+	const reached = (positionMs - line.timeMs) / singingPace(line, nextMs);
 	let start = 0;
 	let sung = 0;
 	for (const word of words) {
