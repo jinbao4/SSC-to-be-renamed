@@ -302,25 +302,53 @@ test("skipping quickly loads only the song the user stops on", () =>
 		const skips = [player.step(1), player.step(1), player.step(1)];
 		expect(player.now.track.uri).toBe("D");
 		expect(player.buffering).toBe(true);
-		expect(attempts()).toBe(1);
-		await Promise.all(skips);
+		// B loads at once. C is passed over, and D waits for the skipping to stop.
 		expect(attempts()).toBe(2);
+		await Promise.all(skips);
+		expect(attempts()).toBe(3);
 		expect(player.index).toBe(3);
 		expect(audio.paused).toBe(false);
 	}));
 
-test("pausing straight after a skip never loads the song", () =>
-	withPlayer(async (player, audio, session, attempts) => {
+test("a single skip loads without a pause", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
 		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
+		await player.step(1);
+		expect(attempts()).toBe(2);
+		expect(counts.pauses).toBeUndefined();
+		expect(audio.paused).toBe(false);
+	}));
+
+test("only a song the mouse rests on is looked up early", () =>
+	withPlayer(async (player, audio, session, attempts) => {
+		const { prepareTrack } = await import("../src/lib/actions.ts");
+		const point = (type) => Object.assign(new Event(type), { pointerType: "mouse" });
+		const [passed, rested] = [new EventTarget(), new EventTarget()];
+		const stop = [prepareTrack({ uri: "P" })(passed), prepareTrack({ uri: "R" })(rested)];
+		passed.dispatchEvent(point("pointerenter"));
+		passed.dispatchEvent(point("pointerleave"));
+		rested.dispatchEvent(point("pointerenter"));
+		expect(attempts()).toBe(0);
+		await Bun.sleep(200);
+		expect(attempts()).toBe(1);
+		await player.play({ uri: "R" });
+		expect(attempts()).toBe(1);
+		stop.forEach((end) => end());
+	}));
+
+test("pausing during quick skips never loads the song", () =>
+	withPlayer(async (player, audio, session, attempts) => {
+		await player.playList("mix", [{ uri: "A" }, { uri: "B" }, { uri: "C" }]);
+		await player.step(1);
 		const skip = player.step(1);
 		player.send({ action: "toggle" });
 		await skip;
-		expect(attempts()).toBe(1);
-		expect(player.now.track.uri).toBe("B");
+		expect(attempts()).toBe(2);
+		expect(player.now.track.uri).toBe("C");
 		expect(player.now.playing).toBe(false);
 		player.send({ action: "toggle" });
 		await Bun.sleep(0);
-		expect(attempts()).toBe(2);
+		expect(attempts()).toBe(3);
 	}));
 
 test("a song ending moves on without the skip pause", () =>

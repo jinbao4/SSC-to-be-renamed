@@ -56,8 +56,10 @@ function savedVolume() {
 	return 50;
 }
 
-// Each song that loads uses one of the few licenses Spotify allows. Wait this
-// long after a skip, so only the song the user stops on asks for one.
+// Each song that loads uses one of the few licenses Spotify allows. A single
+// skip loads at once. Skips in quick succession wait, so the songs passed over
+// don't ask for one.
+const QUICK_SKIP_MS = 1000;
 const SKIP_PAUSE_MS = 500;
 
 class Player {
@@ -196,6 +198,7 @@ class Player {
 	#failed = $state(false);
 	#retryAt = 0;
 	#estimated = false;
+	#lastSkip = -Infinity;
 	#remainingWait = $state(0);
 	#waiting = $state<"auto" | "paused" | null>(null);
 	#automaticAttempts = 0;
@@ -320,6 +323,7 @@ class Player {
 		this.#retryAt = 0;
 		this.#updateWait();
 		this.#slowUntil = 0;
+		this.#lastSkip = -Infinity;
 		this.#stream = this.#audio = audio;
 		this.applyAudioSettings();
 		this.#listen(audio, true);
@@ -500,7 +504,10 @@ class Player {
 		const next = this.adjacent(direction);
 		if (!next || this.#blocked(next)) return;
 		this.#queue = this.#queue.at(this.#queue.adjacent(direction, this.repeat));
-		return this.#playCurrent(direction, undefined, 0, skipped);
+		const now = performance.now();
+		const quick = skipped && now - this.#lastSkip < QUICK_SKIP_MS;
+		if (skipped) this.#lastSkip = now;
+		return this.#playCurrent(direction, undefined, 0, quick);
 	}
 
 	#ended = () => {
@@ -564,7 +571,7 @@ class Player {
 
 	// Direct selections report the error. Queue navigation skips only confirmed
 	// unavailable tracks, with at most one pass even when repeat is enabled.
-	async #playCurrent(direction: -1 | 0 | 1 = 0, remaining = this.#queue.items.length - 1, fade = 0, skipped = false): Promise<void> {
+	async #playCurrent(direction: -1 | 0 | 1 = 0, remaining = this.#queue.items.length - 1, fade = 0, quick = false): Promise<void> {
 		const track = this.#queue.current?.track;
 		if (!track) return;
 		const restoring = (this.#parked || this.#waiting !== null) && this.#track?.uri === track.uri;
@@ -616,7 +623,7 @@ class Player {
 			this.#restoreSeek = this.positionMs > 0;
 			this.buffering = true;
 			this.#publish(false);
-			if (skipped) {
+			if (quick) {
 				await new Promise((done) => setTimeout(done, SKIP_PAUSE_MS));
 				if (request !== this.#request) return;
 			}
