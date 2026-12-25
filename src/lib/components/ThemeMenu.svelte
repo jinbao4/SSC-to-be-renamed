@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FileUp, LayoutGrid, Palette, Trash2 } from "@lucide/svelte";
+	import { FileUp, LayoutGrid, Palette, Sparkles, Trash2 } from "@lucide/svelte";
 	import { goto } from "$app/navigation";
 	import { toast } from "svelte-sonner";
 	import { errorText } from "$lib/api";
@@ -30,7 +30,7 @@
 </script>
 
 {#snippet item(theme: Theme)}
-	<DropdownMenu.RadioItem value={theme.name} class="gap-2.5 py-1.5">
+	<DropdownMenu.RadioItem value={theme.name}>
 		<!-- SSC's own colours live in app.css, so its swatch repeats them. -->
 		<span
 			class="border-foreground/20 grid size-5 shrink-0 place-items-center rounded-md border"
@@ -54,7 +54,7 @@
 			<IconButton label="Theme" size="icon-lg" {...props}><Palette /></IconButton>
 		{/snippet}
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end" class="w-60 outline-none">
+	<DropdownMenu.Content align="end" class="w-64 outline-none">
 		<DropdownMenu.RadioGroup value={themes.current} onValueChange={(name) => themes.select(name)}>
 			<DropdownMenu.Label>Themes</DropdownMenu.Label>
 			{#each builtIn as theme (theme.name)}{@render item(theme)}{/each}
@@ -67,24 +67,23 @@
 		</DropdownMenu.RadioGroup>
 		<DropdownMenu.Separator />
 		<DropdownMenu.CheckboxItem
-			class="py-1.5"
 			bind:checked={() => preferences.values.ambience, () => preferences.toggle("ambience")}
 		>
-			Colour ambience
+			<Sparkles class="text-muted-foreground" />Colour ambience
 		</DropdownMenu.CheckboxItem>
-		<DropdownMenu.Item class="py-1.5" onSelect={() => void goto("/themes")}>
+		<DropdownMenu.Item onSelect={() => void goto("/themes")}>
 			<LayoutGrid />Browse Spicetify themes
 		</DropdownMenu.Item>
-		<DropdownMenu.Item class="py-1.5" onSelect={() => input?.click()}>
+		<DropdownMenu.Item onSelect={() => input?.click()}>
 			<FileUp />Import color.ini…
 		</DropdownMenu.Item>
 		{#if removable}
-			<DropdownMenu.Item class="py-1.5" onSelect={() => themes.remove(themes.current)}>
+			<DropdownMenu.Item onSelect={() => themes.remove(themes.current)}>
 				<Trash2 /><span class="truncate">Remove {themes.current}</span>
 			</DropdownMenu.Item>
 		{/if}
 		{#if themes.imported.length > 1}
-			<DropdownMenu.Item class="py-1.5" onSelect={() => themes.remove()}>
+			<DropdownMenu.Item onSelect={() => themes.remove()}>
 				<Trash2 />Remove all imported
 			</DropdownMenu.Item>
 		{/if}

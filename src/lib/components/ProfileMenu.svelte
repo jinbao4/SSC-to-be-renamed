@@ -23,8 +23,8 @@
 		class="hover:ring-foreground/20 aria-expanded:ring-foreground/30 focus-visible:ring-ring/50 rounded-lg ring-2 ring-transparent outline-none transition duration-200 active:scale-95">
 		<ProfileAvatar />
 	</Menu.Trigger>
-	<Menu.Content align="end" sideOffset={8} class="w-56 rounded-xl p-1.5 shadow-xl">
-		<div class="flex items-center gap-3 p-2">
+	<Menu.Content align="end" class="w-60">
+		<div class="flex items-center gap-3 px-2.5 py-2">
 			<ProfileAvatar />
 			<div class="min-w-0">
 				<p class="truncate text-sm font-semibold">{spotifyData.profile?.name ?? (player.signedIn ? "Spotify account" : "Guest")}</p>
@@ -32,11 +32,11 @@
 			</div>
 		</div>
 		<Menu.Separator />
-		<Menu.Item class="[&_svg]:text-muted-foreground gap-3 p-2" onSelect={() => void goto("/settings")}><SpotifyIcon />Spotify settings</Menu.Item>
-		<Menu.Item class="[&_svg]:text-muted-foreground gap-3 p-2" onSelect={() => void goto("/settings?tab=ssc")}><Settings2 />SSC settings</Menu.Item>
+		<Menu.Item onSelect={() => void goto("/settings")}><SpotifyIcon />Spotify settings</Menu.Item>
+		<Menu.Item onSelect={() => void goto("/settings?tab=ssc")}><Settings2 />SSC settings</Menu.Item>
 		{#if player.signedIn}
 			<Menu.Separator />
-			<Menu.Item class="[&_svg]:text-muted-foreground gap-3 p-2" onSelect={() => void logout()}><LogOut />Sign out</Menu.Item>
+			<Menu.Item onSelect={() => void logout()}><LogOut />Sign out</Menu.Item>
 		{/if}
 	</Menu.Content>
 </Menu.Root>
