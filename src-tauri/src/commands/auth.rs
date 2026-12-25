@@ -101,12 +101,20 @@ pub fn spotify_identity(
         return Err(Error::InvalidInput("invalid Spotify identity"));
     }
 
-    let should_close = !anonymous && !access_token.trim().is_empty();
-
+    let close_after_save =
+        !anonymous && !access_token.trim().is_empty() && !client_token.trim().is_empty();
     let mut current = state
         .identity
         .lock()
         .map_err(|_| Error::Other("authentication state is unavailable".into()))?;
+    let mut web_player = state
+        .web_player
+        .lock()
+        .map_err(|_| Error::Other("Spotify player state is unavailable".into()))?;
+    let mut now_playing = state
+        .now_playing
+        .lock()
+        .map_err(|_| Error::Other("playback state is unavailable".into()))?;
     *current = if anonymous {
         None
     } else {
@@ -117,10 +125,23 @@ pub fn spotify_identity(
             anonymous,
         })
     };
+    let should_close = close_after_save && web_player.take().is_some();
+    if should_close {
+        *now_playing = None;
+    }
     drop(current);
+    drop(web_player);
+    drop(now_playing);
 
-    // Leave the window open: it is the only place music plays for now.
-    let _ = should_close;
+    if should_close {
+        let window = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            if let Err(error) = window.close() {
+                eprintln!("SSC auth: could not close Spotify window: {error}");
+            }
+        });
+    }
 
     Ok(())
 }
