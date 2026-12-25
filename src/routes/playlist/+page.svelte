@@ -31,7 +31,6 @@
 			if (!active) return;
 			playlist = result.playlist;
 			tracks = result.tracks;
-			if (!current) player.prepare(result.tracks[0]);
 		}).catch((e) => {
 			if (active) error = errorText(e);
 		});

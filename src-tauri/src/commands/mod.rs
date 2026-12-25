@@ -4,3 +4,4 @@ pub mod catalog;
 pub mod library;
 pub mod lyrics;
 pub mod media;
+pub mod settings;

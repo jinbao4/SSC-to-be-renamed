@@ -13,23 +13,25 @@ pub struct AppState {
     pub identity: Mutex<Option<Identity>>,
     pub web_player: Mutex<Option<WebviewWindow>>,
     pub now_playing: Mutex<Option<NowPlaying>>,
-    pub playback_retry_at: Mutex<Option<std::time::Instant>>,
-    pub http: reqwest::Client,
+    pub playback_limit: crate::playback_limit::PlaybackLimit,
+    pub network: Mutex<crate::commands::settings::Network>,
 }
 
 impl AppState {
-    pub fn new() -> Self {
-        let http = reqwest::Client::builder()
-            .user_agent(concat!("ssc/", env!("CARGO_PKG_VERSION")))
-            .timeout(std::time::Duration::from_secs(15))
-            .build()
-            .expect("HTTP client");
+    pub fn http(&self) -> Result<reqwest::Client> {
+        self.network
+            .lock()
+            .map(|network| network.client.clone())
+            .map_err(|_| Error::Other("Network settings unavailable".into()))
+    }
+
+    pub fn new(cooldown: Option<std::path::PathBuf>, config: Option<std::path::PathBuf>) -> Self {
         Self {
             identity: Mutex::new(None),
             web_player: Mutex::new(None),
             now_playing: Mutex::new(None),
-            playback_retry_at: Mutex::new(None),
-            http,
+            playback_limit: crate::playback_limit::PlaybackLimit::new(cooldown),
+            network: Mutex::new(crate::commands::settings::Network::load(config)),
         }
     }
 
@@ -95,7 +97,7 @@ impl AppState {
         });
 
         let response = self
-            .http
+            .http()?
             .post("https://api-partner.spotify.com/pathfinder/v2/query")
             .bearer_auth(identity.access_token)
             .header("client-token", identity.client_token)

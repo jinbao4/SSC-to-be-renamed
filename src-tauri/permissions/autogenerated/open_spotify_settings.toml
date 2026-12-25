@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-spotify-settings"
+description = "Enables the open_spotify_settings command without any pre-configured scope."
+commands.allow = ["open_spotify_settings"]
+
+[[permission]]
+identifier = "deny-open-spotify-settings"
+description = "Denies the open_spotify_settings command without any pre-configured scope."
+commands.deny = ["open_spotify_settings"]

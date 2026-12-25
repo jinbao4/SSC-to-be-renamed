@@ -1,5 +1,7 @@
 // The only file that calls Rust. One function per command.
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isLocal } from "./localFiles.svelte";
+import type { Quality } from "./preferences.svelte";
 import type { AppError, Lyrics, NowPlaying, Playlist, Track } from "./types";
 
 export const signIn = () => invoke<void>("sign_in");
@@ -14,16 +16,16 @@ export const authStatus = () => invoke<boolean>("auth_status");
 
 export const nowPlaying = () => invoke<NowPlaying | null>("now_playing");
 
-export const resolveMedia = (uri: string) =>
-	invoke<{ playlistUrl: string; fileId: string }>("resolve_media", { uri });
+export const resolveMedia = (uri: string, quality: Quality) =>
+	invoke<{ playlistUrl: string; fileId: string }>("resolve_media", { uri, quality });
 
 export const fairplayCertificate = () => invoke<number[]>("fairplay_certificate");
 
 export const fairplayLicense = (challenge: Uint8Array) =>
 	invoke<number[]>("fairplay_license", { challenge: Array.from(challenge) });
 
-export const getLyrics = ({ title, artist, album, durationMs }: Track) =>
-	invoke<Lyrics | null>("get_lyrics", { title, artist, album, durationMs });
+export const getLyrics = ({ uri, title, artist, album, durationMs }: Track) =>
+	isLocal(uri) ? Promise.resolve(null) : invoke<Lyrics | null>("get_lyrics", { title, artist, album, durationMs });
 
 export const search = (query: string) => invoke<Track[]>("search", { query });
 
@@ -49,3 +51,13 @@ export function errorText(e: unknown): string {
 	}
 	return kind === "not_implemented" ? `${message} isn't written yet` : message;
 }
+
+export const desktop = () => typeof window !== "undefined" && isTauri();
+export const loginStart = () => invoke<boolean>("login_start");
+export const startupEnabled = () => invoke<boolean>("plugin:autostart|is_enabled");
+export const changeStartup = (enable: boolean) =>
+	invoke<void>(enable ? "plugin:autostart|enable" : "plugin:autostart|disable");
+
+export const openSpotifySettings = () => invoke<void>("open_spotify_settings");
+export type ProxyConfig = { kind: "System" | "No proxy" | "HTTP" | "SOCKS4" | "SOCKS5"; address: string };
+export const proxySettings = (config?: ProxyConfig) => invoke<ProxyConfig>("proxy_settings", { config });

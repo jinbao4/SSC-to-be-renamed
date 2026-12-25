@@ -2,6 +2,9 @@ fn main() {
     // Every command is listed here, in lib.rs, and as `allow-<name>` in
     // capabilities/default.json. Miss one and the call is rejected.
     let commands = &[
+        "login_start",
+        "proxy_settings",
+        "open_spotify_settings",
         "sign_in",
         "spotify_profile",
         "open_spotify_account",

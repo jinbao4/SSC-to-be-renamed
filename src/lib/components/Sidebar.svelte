@@ -1,25 +1,28 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { Library, Trash2 } from "@lucide/svelte";
+	import { Library, Trash2, FolderOpen } from "@lucide/svelte";
 	import { playTrack, prepareTrack } from "$lib/actions";
 	import Artwork from "$lib/components/Artwork.svelte";
 	import IconButton from "$lib/components/IconButton.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { Skeleton } from "$lib/components/ui/skeleton";
+	import { localFiles } from "$lib/localFiles.svelte";
 	import { player } from "$lib/player.svelte";
+	import { preferences } from "$lib/preferences.svelte";
 	import { recents } from "$lib/recents.svelte";
 	import { spotifyData } from "$lib/spotifyData.svelte";
 
 	const row =
 		"hover:bg-accent aria-[current=page]:bg-muted focus-visible:ring-ring/50 flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors duration-200 outline-none focus-visible:ring-3";
 	const openUri = $derived(page.url.pathname === "/playlist" ? page.url.searchParams.get("uri") : null);
+	const compact = $derived(preferences.values.compactLibrary);
 </script>
 
 {#snippet item(image: string | null, title: string, subtitle: string, active: boolean)}
-	<Artwork src={image} class="size-11" />
+	{#if !compact}<Artwork src={image} class="size-11" />{/if}
 	<span class="min-w-0">
 		<span class="block truncate text-sm font-medium {active ? 'text-primary' : ''}">{title}</span>
-		<span class="text-muted-foreground block truncate text-xs">{subtitle}</span>
+		{#if !compact}<span class="text-muted-foreground block truncate text-xs">{subtitle}</span>{/if}
 	</span>
 {/snippet}
 
@@ -34,6 +37,21 @@
 	</div>
 
 	<div class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+		{#if preferences.values.showLocalFiles}
+			<label class="{row} relative cursor-pointer text-sm font-medium focus-within:ring-2">
+				<FolderOpen class="size-5" /> Add local files
+				<input type="file" accept="audio/*" multiple class="sr-only" onchange={(event) => {
+					const input = event.currentTarget;
+					if (input.files) localFiles.add(input.files);
+					input.value = "";
+				}} />
+			</label>
+			{#each localFiles.tracks as track, i (track.uri)}
+				<button class={row} onclick={() => player.playList("local", [...localFiles.tracks], i)}>
+					{@render item(null, track.title, track.artist, player.now?.track.uri === track.uri)}
+				</button>
+			{/each}
+		{/if}
 		{#if spotifyData.libraryError}
 			<div role="status" class="text-muted-foreground p-2 text-sm">
 				<p>{spotifyData.libraryError}</p>

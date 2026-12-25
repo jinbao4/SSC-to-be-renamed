@@ -5,9 +5,12 @@ import {
 	fairplayLicense,
 	nowPlaying,
 	resolveMedia,
+	search,
 	toAppError,
 } from "./api";
-import { preferences } from "./preferences.svelte";
+import { isLocal } from "./localFiles.svelte";
+import { LocalAudio } from "./localAudio";
+import { preferences, type Quality } from "./preferences.svelte";
 import { recents } from "./recents.svelte";
 import type { NowPlaying, Track } from "./types";
 
@@ -69,16 +72,58 @@ class Player {
 	}
 
 	#audio?: WebKitAudio;
+	#stream?: WebKitAudio;
+	#local?: LocalAudio;
+	#outgoing?: LocalAudio;
+	#slowUntil = 0;
+
+	#quality(): Quality {
+		const { quality, autoQuality } = preferences.values;
+		if (autoQuality && performance.now() < this.#slowUntil) return "Low";
+		return quality;
+	}
+
+	#stall = () => {
+		if (this.#audio === this.#stream && this.positionMs > 0 && !this.#audio?.seeking && !this.#audio?.paused) {
+			this.#slowUntil = performance.now() + 120_000;
+		}
+	};
+
+	applyAudioSettings() {
+		const { level, mono, equalizer, normalize } = preferences.values;
+		const gain = { Quiet: 0.6, Normal: 1, Loud: 1.25 }[level];
+		const volume = Math.min(1, this.#volume / 100 * gain);
+		if (this.#audio) this.#audio.volume = volume;
+		if (this.#outgoing) this.#outgoing.audio.volume = volume;
+		this.#local?.update({ mono, equalizer, normalize });
+	}
+
+	#stopFade() {
+		this.#outgoing?.close();
+		this.#outgoing = undefined;
+	}
+
+	#closeLocal() {
+		this.#stopFade();
+		if (this.#local) {
+			this.#listen(this.#local.audio, false);
+			this.#local.close();
+			this.#local = undefined;
+			this.#audio = this.#stream;
+			if (this.#stream) this.#listen(this.#stream, true);
+		}
+	}
+
 	#track?: Track;
 	#request = 0;
 	#source = 0;
 	#sessions = new Set<WebKitMediaSession>();
+	#sessionAssets = new Set<string>();
 	#failed = false;
 	#certificate?: Promise<number[]>;
 	// The local HLS URL lasts 90s. Keep only four recent manifests, never audio or licenses.
-	#prepared = new Map<string, { until: number; result: ReturnType<typeof resolveMedia> }>();
+	#prepared = new Map<string, { until: number; quality: Quality; result: ReturnType<typeof resolveMedia> }>();
 	#nextPrepared = "";
-	#nearEnd = false;
 	#volume = 50;
 	#spotifyNow = $state<NowPlaying | null>(null);
 
@@ -96,15 +141,16 @@ class Player {
 	// Share in-flight lookups and reuse recent manifests for quick skips back.
 	#lookup(uri: string) {
 		const now = performance.now();
+		const quality = this.#quality();
 		const cached = this.#prepared.get(uri);
 		this.#prepared.delete(uri);
-		if (cached && cached.until > now) {
+		if (cached && cached.quality === quality && cached.until > now) {
 			this.#prepared.set(uri, cached);
 			return { result: cached.result, prepared: true };
 		}
 		if (this.#prepared.size >= 4) this.#prepared.delete(this.#prepared.keys().next().value!);
-		const result = resolveMedia(uri);
-		this.#prepared.set(uri, { until: now + 60_000, result });
+		const result = resolveMedia(uri, quality);
+		this.#prepared.set(uri, { until: now + 60_000, quality, result });
 		void result.catch(() => {
 			if (this.#prepared.get(uri)?.result === result) this.#prepared.delete(uri);
 		});
@@ -113,6 +159,7 @@ class Player {
 
 	prepare(track?: Track) {
 		if (!preferences.values.preload || !track || !this.signedIn || this.#resolving || this.buffering) return;
+		if (isLocal(track.uri) || this.#track?.uri === track.uri) return;
 		this.#lookup(track.uri);
 	}
 
@@ -122,27 +169,31 @@ class Player {
 		this.#certificate = undefined;
 	}
 
+	#listen(audio: WebKitAudio, active: boolean) {
+		const listen = active ? "addEventListener" : "removeEventListener";
+		for (const event of ["timeupdate", "durationchange", "play", "playing", "waiting", "pause"]) {
+			audio[listen](event, this.#sync);
+		}
+		audio[listen]("ended", this.#ended);
+		audio[listen]("error", this.#onAudioError);
+		audio[listen]("stalled", this.#stall);
+	}
+
 	start() {
 		if (typeof Audio === "undefined") return () => {};
 		const audio = new Audio() as WebKitAudio;
 		audio.preload = "auto";
-		audio.volume = this.#volume / 100;
-		audio.addEventListener("timeupdate", this.#sync);
-		audio.addEventListener("durationchange", this.#sync);
-		audio.addEventListener("play", this.#sync);
-		audio.addEventListener("playing", this.#sync);
-		audio.addEventListener("waiting", this.#sync);
-		audio.addEventListener("pause", this.#sync);
-		audio.addEventListener("ended", this.#ended);
-		audio.addEventListener("error", this.#onAudioError);
+		this.#slowUntil = 0;
+		this.#stream = this.#audio = audio;
+		this.applyAudioSettings();
+		this.#listen(audio, true);
 		audio.addEventListener("webkitneedkey", (event) => {
 			void this.#onNeedKey(audio, event as WebKitNeedKeyEvent);
 		});
-		this.#audio = audio;
 		const syncSpotify = async () => {
 			try {
 				const signedIn = await authStatus();
-				if (audio !== this.#audio) return;
+				if (audio !== this.#stream) return;
 				if (signedIn !== this.signedIn) {
 					this.signedIn = signedIn;
 					if (signedIn) void this.#getCertificate();
@@ -162,17 +213,12 @@ class Player {
 			this.signedIn = false;
 			this.#resetSessions();
 			this.buffering = false;
+			this.#closeLocal();
+			this.#listen(audio, false);
 			audio.pause();
 			audio.removeAttribute("src");
 			audio.load();
-			audio.removeEventListener("timeupdate", this.#sync);
-			audio.removeEventListener("durationchange", this.#sync);
-			audio.removeEventListener("play", this.#sync);
-			audio.removeEventListener("playing", this.#sync);
-			audio.removeEventListener("waiting", this.#sync);
-			audio.removeEventListener("pause", this.#sync);
-			audio.removeEventListener("ended", this.#ended);
-			audio.removeEventListener("error", this.#onAudioError);
+			this.#stream = undefined;
 			this.#request++;
 			this.#resolving = false;
 			this.#audio = undefined;
@@ -180,6 +226,8 @@ class Player {
 	}
 
 	signedOut() {
+		this.#closeLocal();
+		preferences.privateSession = false;
 		this.signedIn = false;
 		this.#request++;
 		this.#resolving = false;
@@ -246,13 +294,80 @@ class Player {
 
 	#ended = () => {
 		this.#sync();
-		if (preferences.values.autoAdvance && !this.#resolving && !this.#failed && this.#audio?.ended) void this.step(1);
+		if (this.#resolving || this.#failed || !this.#audio?.ended) return;
+		if (this.canNext) {
+			if (preferences.values.autoAdvance) void this.step(1);
+		} else if (preferences.values.autoplay && this.signedIn && this.#track && !isLocal(this.#track.uri)) {
+			void this.#continueArtist(this.#track);
+		}
 	};
+
+	async #continueArtist(track: Track) {
+		const artist = track.artist?.split(", ")[0]?.trim();
+		if (!artist) return;
+		const request = ++this.#request;
+		try {
+			const found = await search(artist);
+			if (request !== this.#request || !this.#audio?.ended || !preferences.values.autoplay || !this.signedIn || this.canNext) return;
+			const seen = new Set(this.#tracks.map(t => t.uri));
+			const next = found.filter(t => !seen.has(t.uri) && t.artist.split(", ").includes(artist)
+				&& !(preferences.values.hideExplicitSearch && t.explicit));
+			if (!next.length) return;
+			this.#tracks = [...this.#tracks, ...next];
+			this.#order.push(...next.map((_, i) => this.#tracks.length - next.length + i));
+			await this.step(1);
+		} catch (error) {
+			if (request === this.#request) this.error = errorText(error);
+		}
+	}
+
+	async #playFile(track: Track, fade: number) {
+		if (fade && this.#local) {
+			this.#stopFade();
+			const previous = this.#local;
+			this.#outgoing = previous;
+			this.#listen(previous.audio, false);
+			previous.fadeOut(fade);
+			setTimeout(() => {
+				if (this.#outgoing === previous) this.#stopFade();
+			}, fade * 1000);
+		} else {
+			this.#closeLocal();
+			if (this.#stream) this.#listen(this.#stream, false);
+			this.#stream?.pause();
+			this.#stream?.removeAttribute("src");
+			this.#stream?.load();
+		}
+		this.#track = track;
+		const audio = new Audio();
+		this.#audio = audio;
+		this.#local = new LocalAudio(audio);
+		this.#listen(audio, true);
+		this.applyAudioSettings();
+		this.positionMs = 0;
+		this.#resolving = false;
+		this.#publish(false);
+		audio.src = track.uri;
+		if (fade) this.#local.fadeIn(fade);
+		await audio.play();
+	}
 
 	// Direct selections report the error. Queue navigation skips only confirmed
 	// unavailable tracks, with at most one pass even when repeat is enabled.
-	async #playCurrent(direction: -1 | 0 | 1 = 0, remaining = this.#order.length - 1): Promise<void> {
+	async #playCurrent(direction: -1 | 0 | 1 = 0, remaining = this.#order.length - 1, fade = 0): Promise<void> {
 		const track = this.#tracks[this.index];
+		// A second selection of the loaded track can use the existing audio element.
+		if (this.#track?.uri === track.uri && !this.#failed && !this.#audio?.error) {
+			if (this.#resolving) return;
+			const audio = this.#audio;
+			if (audio?.src) {
+				this.error = null;
+				if (audio.readyState > 0) audio.currentTime = 0;
+				if (audio.paused || audio.ended) this.send({ action: "toggle" });
+				this.#sync();
+				return;
+			}
+		}
 		const started = performance.now();
 		this.#nextPrepared = "";
 		const request = ++this.#request;
@@ -262,6 +377,12 @@ class Player {
 			this.#resolving = true;
 			this.#resetSessions();
 			this.#failed = false;
+			if (isLocal(track.uri)) {
+				await this.#playFile(track, fade);
+				return;
+			}
+			this.#closeLocal();
+			this.applyAudioSettings();
 			this.#audio.pause();
 			if (this.#audio.src || this.#audio.error) {
 				this.#audio.removeAttribute("src");
@@ -285,7 +406,7 @@ class Player {
 			this.#publish(false);
 			await this.#audio.play();
 			if (request === this.#request && !this.#failed) {
-				if (preferences.values.saveRecents) recents.add(track);
+				if (preferences.values.saveRecents && !preferences.privateSession) recents.add(track);
 				if (import.meta.env?.DEV && import.meta.env.MODE !== "test") {
 					console.debug("SSC playback startup", {
 						prepared,
@@ -316,19 +437,20 @@ class Player {
 		const audio = this.#audio;
 		if (!audio || !this.#track) return;
 		if (action.action === "toggle") {
+			this.#stopFade();
 			if (this.#resolving) {
 				this.#request++;
 				this.#resolving = false;
 				this.#failed = true;
 				this.#sync();
 			} else if (this.#failed || audio.error) void this.#playCurrent();
-			else if (audio.paused) void audio.play().catch((error: unknown) => (this.error = errorText(error)));
+			else if (audio.paused || audio.ended) void audio.play().catch((error: unknown) => (this.error = errorText(error)));
 			else audio.pause();
 		} else if (action.action === "seek" && action.value !== undefined) {
 			audio.currentTime = Math.max(0, action.value / 1000);
 		} else if (action.action === "volume" && action.value !== undefined) {
 			this.#volume = Math.max(0, Math.min(100, action.value));
-			audio.volume = this.#volume / 100;
+			this.applyAudioSettings();
 			this.#sync();
 		}
 	}
@@ -337,21 +459,33 @@ class Player {
 		if (this.#resolving) return;
 		if (!this.#failed) this.positionMs = Math.round((this.#audio?.currentTime ?? 0) * 1000);
 		const audio = this.#audio;
+		if (this.#local && this.#track && audio && Number.isFinite(audio.duration)) {
+			this.#track.durationMs = Math.round(audio.duration * 1000);
+		}
 		const active = Boolean(audio && !this.#failed && !audio.error && !audio.paused && !audio.ended);
 		this.buffering = active && audio!.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
 		this.#publish(active && !this.buffering);
 
 		if (!audio || !active || this.buffering || !this.canNext || audio.seeking) return;
 		const remaining = audio.duration - audio.currentTime;
-		// Prepare for manual Next as soon as playback starts, then check again
-		// near the end in case the short-lived manifest has expired.
+		if (this.#local) {
+			if (preferences.values.crossfade && preferences.values.autoAdvance && !this.#outgoing
+				&& remaining > 0 && remaining <= 3 && audio.duration > 6 && this.adjacent(1)?.uri !== this.#track?.uri) {
+				this.#cursor = (this.#cursor + 1) % this.#order.length;
+				void this.#playCurrent(1, this.#order.length - 1, remaining);
+			}
+			return;
+		}
+		// An early preload expires before most songs finish. Wait until the last five seconds.
+		if (!preferences.values.autoAdvance || !preferences.values.preload || !(remaining > 0 && remaining <= 5)) {
+			this.#nextPrepared = "";
+			return;
+		}
 		const next = this.adjacent(1);
-		const nearEnd = remaining > 0 && remaining <= 5;
-		if (next && (this.#nextPrepared !== next.uri || (nearEnd && !this.#nearEnd))) {
+		if (next && this.#nextPrepared !== next.uri) {
 			this.#nextPrepared = next.uri;
 			this.prepare(next);
 		}
-		this.#nearEnd = nearEnd;
 	};
 
 	#publish(playing: boolean) {
@@ -373,6 +507,7 @@ class Player {
 		this.#source++;
 		for (const session of this.#sessions) session.close();
 		this.#sessions.clear();
+		this.#sessionAssets.clear();
 	}
 
 	#fail(message: string) {
@@ -380,6 +515,7 @@ class Player {
 		this.#failed = true;
 		if (this.#track) this.#prepared.delete(this.#track.uri);
 		this.error = message;
+		this.#stopFade();
 		this.#audio?.pause();
 		this.#resetSessions();
 		this.#sync();
@@ -407,6 +543,9 @@ class Player {
 					: "";
 			const assetId = /^skd:\/\/([0-9a-fA-F]+)$/.exec(uri)?.[1];
 			if (!assetId) throw new Error("The FairPlay request did not include a track key.");
+			// WebKit can signal the same asset again while the first event is awaiting the certificate.
+			if (this.#sessionAssets.has(assetId)) return;
+			this.#sessionAssets.add(assetId);
 			const certificate = new Uint8Array(await this.#getCertificate());
 			if (source !== this.#source) return;
 			const asset = new Uint8Array(assetId.length * 2);
@@ -433,10 +572,15 @@ class Player {
 			const session = audio.webkitKeys?.createSession("video/mp4", data);
 			if (!session) throw new Error("WebKit could not create a FairPlay session.");
 			this.#sessions.add(session);
+			const pending = new Set<Uint8Array>();
 			session.addEventListener("webkitkeymessage", async (message) => {
 				if (source !== this.#source) return;
+				const challenge = new Uint8Array((message as WebKitKeyMessageEvent).message);
+				for (const sent of pending) {
+					if (sent.length === challenge.length && sent.every((value, i) => value === challenge[i])) return;
+				}
+				pending.add(challenge);
 				try {
-					const challenge = new Uint8Array((message as WebKitKeyMessageEvent).message);
 					const license = new Uint8Array(await fairplayLicense(challenge));
 					if (source !== this.#source) return;
 					if (!license.length) throw new Error("Spotify returned an empty license.");
@@ -445,6 +589,8 @@ class Player {
 					if (source !== this.#source) return;
 					const reason = errorText(error);
 					this.#fail(toAppError(error).kind === "playback_limited" ? reason : `FairPlay license failed — ${reason}`);
+				} finally {
+					pending.delete(challenge);
 				}
 			});
 			session.addEventListener("webkitkeyerror", () => {

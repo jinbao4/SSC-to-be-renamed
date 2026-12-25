@@ -1,9 +1,9 @@
 use serde::Serialize;
-use std::time::{Duration, Instant, SystemTime};
 use tauri::{State, WebviewWindow};
 
 use crate::{
     error::{Error, Result},
+    playback_limit::Stage,
     state::AppState,
 };
 
@@ -14,45 +14,13 @@ pub struct MediaSource {
     file_id: String,
 }
 
-fn retry_delay(header: Option<&str>, now: SystemTime) -> Duration {
-    let delay = header.and_then(|value| {
-        let value = value.trim();
-        if let Ok(seconds) = value.parse::<u64>() {
-            return Some(Duration::from_secs(seconds));
-        }
-        httpdate::parse_http_date(value)
-            .ok()?
-            .duration_since(now)
-            .ok()
-    });
-    delay
-        .filter(|d| !d.is_zero())
-        .unwrap_or(Duration::from_secs(60))
-}
-
-// Share the license cooldown across tracks and webview reloads. Late responses
-// from overlapping requests must never shorten an existing wait.
-fn check_playback(state: &AppState, now: Instant, delay: Option<Duration>) -> Result<()> {
-    let mut deadline = state
-        .playback_retry_at
-        .lock()
-        .map_err(|_| Error::Other("playback state is unavailable".into()))?;
-    if let Some(delay) = delay {
-        let until = now
-            .checked_add(delay)
-            .unwrap_or_else(|| now + Duration::from_secs(60));
-        *deadline = Some(deadline.unwrap_or(now).max(until));
-    }
-    if let Some(until) = *deadline {
-        if until > now {
-            let wait = until - now;
-            return Err(Error::PlaybackLimited(
-                wait.as_secs() + u64::from(wait.subsec_nanos() != 0),
-            ));
-        }
-        *deadline = None;
-    }
-    Ok(())
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
+pub enum Quality {
+    #[default]
+    Automatic,
+    Low,
+    Normal,
+    High,
 }
 
 #[tauri::command(async)]
@@ -60,9 +28,10 @@ pub async fn resolve_media(
     window: WebviewWindow,
     state: State<'_, AppState>,
     uri: String,
+    quality: Option<Quality>,
 ) -> Result<MediaSource> {
     ensure_main_window(&window)?;
-    check_playback(&state, Instant::now(), None)?;
+    state.playback_limit.check()?;
     let id = uri
         .strip_prefix("spotify:track:")
         .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()))
@@ -75,7 +44,7 @@ pub async fn resolve_media(
     let format = "file_ids_mp4";
 
     let response = state
-        .http
+        .http()?
         .get(format!(
             "https://spclient.wg.spotify.com/track-playback/v1/media/spotify:track:{id}?manifestFileFormat={format}"
         ))
@@ -86,6 +55,7 @@ pub async fn resolve_media(
         .header("Referer", "https://open.spotify.com/")
         .send()
         .await?;
+    state.playback_limit.observe(Stage::Media, &response)?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         clear_identity(&state)?;
         return Err(Error::InvalidInput(
@@ -99,9 +69,10 @@ pub async fn resolve_media(
         )));
     }
     let body: serde_json::Value = response.json().await?;
-    let file_id = resolve_track_file(&body, &uri, format)?;
+    let file_id = select_track_file(&body, &uri, format, quality.unwrap_or_default())?;
+    state.playback_limit.check()?;
     let response = state
-        .http
+        .http()?
         .get(format!(
             "https://spclient.wg.spotify.com/sneaktables/v2/hls/1/{file_id}/audio.m3u8"
         ))
@@ -112,6 +83,7 @@ pub async fn resolve_media(
         .header("Referer", "https://open.spotify.com/")
         .send()
         .await?;
+    state.playback_limit.observe(Stage::Manifest, &response)?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         clear_identity(&state)?;
         return Err(Error::InvalidInput(
@@ -143,9 +115,10 @@ pub async fn fairplay_certificate(
     state: State<'_, AppState>,
 ) -> Result<Vec<u8>> {
     ensure_main_window(&window)?;
+    state.playback_limit.check()?;
     let identity = state.identity()?;
     let response = state
-        .http
+        .http()?
         .get("https://spclient.wg.spotify.com/fairplay-license/v1/application-certificate")
         .bearer_auth(&identity.access_token)
         .header("client-token", &identity.client_token)
@@ -153,6 +126,9 @@ pub async fn fairplay_certificate(
         .header("Referer", "https://open.spotify.com/")
         .send()
         .await?;
+    state
+        .playback_limit
+        .observe(Stage::Certificate, &response)?;
     if !response.status().is_success() {
         return Err(Error::Network(format!(
             "Spotify FairPlay certificate returned {}",
@@ -177,13 +153,13 @@ pub async fn fairplay_license(
     challenge: Vec<u8>,
 ) -> Result<Vec<u8>> {
     ensure_main_window(&window)?;
-    check_playback(&state, Instant::now(), None)?;
+    state.playback_limit.check()?;
     crate::debug::log("FairPlay license requested");
     if challenge.is_empty() || challenge.len() > 1_000_000 {
         return Err(Error::InvalidInput("invalid FairPlay license challenge"));
     }
     let identity = state.identity()?;
-    let response = audio_license_request(&state.http, challenge)
+    let response = audio_license_request(&state.http()?, challenge)
         .bearer_auth(&identity.access_token)
         .header("client-token", &identity.client_token)
         .header("app-platform", "WebPlayer")
@@ -193,24 +169,12 @@ pub async fn fairplay_license(
         .inspect_err(|_| {
             crate::debug::log("FairPlay license request failed before HTTP response")
         })?;
-    crate::debug::log(&format!(
-        "FairPlay license HTTP status {}",
-        response.status().as_u16()
-    ));
+    state.playback_limit.observe(Stage::License, &response)?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         clear_identity(&state)?;
         return Err(Error::InvalidInput(
             "Spotify session expired; sign in again",
         ));
-    }
-    if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-        let header = response
-            .headers()
-            .get(reqwest::header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok());
-        let delay = retry_delay(header, SystemTime::now());
-        crate::debug::log(&format!("Playback limited (429), waiting {delay:?}"));
-        check_playback(&state, Instant::now(), Some(delay))?;
     }
     if response.status() == reqwest::StatusCode::FORBIDDEN {
         return Err(Error::Network("Spotify denied playback (403). Check whether this track plays in Spotify with the same account.".into()));
@@ -241,7 +205,12 @@ fn ensure_main_window(window: &WebviewWindow) -> Result<()> {
 
 // This endpoint is queried for one song at a time. Spotify can return a
 // regional replacement under another URI alongside a separate music video.
-fn resolve_track_file(response: &serde_json::Value, uri: &str, format: &str) -> Result<String> {
+fn select_track_file(
+    response: &serde_json::Value,
+    uri: &str,
+    format: &str,
+    quality: Quality,
+) -> Result<String> {
     let media = response
         .get("media")
         .and_then(serde_json::Value::as_object)
@@ -270,7 +239,7 @@ fn resolve_track_file(response: &serde_json::Value, uri: &str, format: &str) -> 
         crate::debug::log("Media lookup: using the single regional replacement");
         entry
     };
-    audio_file_id(entry, format).ok_or_else(|| {
+    audio_file_id(entry, format, quality).ok_or_else(|| {
         let files = entry["item"]["manifest"][format]
             .as_array()
             .map_or(0, Vec::len);
@@ -281,7 +250,7 @@ fn resolve_track_file(response: &serde_json::Value, uri: &str, format: &str) -> 
     })
 }
 
-fn audio_file_id(entry: &serde_json::Value, format: &str) -> Option<String> {
+fn audio_file_id(entry: &serde_json::Value, format: &str, quality: Quality) -> Option<String> {
     if entry
         .pointer("/item/track_type")
         .and_then(|kind| kind.as_str())
@@ -312,8 +281,15 @@ fn audio_file_id(entry: &serde_json::Value, format: &str) -> Option<String> {
                 .unwrap_or(u64::MAX);
             Some((rate, id))
         })
-        // Prefer 128 kbps, then the lowest available rate. Unknown rates sort last.
-        .min_by_key(|(rate, _)| (*rate != 128_000, *rate))
+        // Only rank compatible renditions Spotify actually offered. Unknown rates come last.
+        .min_by_key(|&(rate, _)| {
+            let rank = match quality {
+                Quality::Automatic | Quality::Normal => (rate != 128_000, rate),
+                Quality::Low => (false, rate),
+                Quality::High => (false, u64::MAX - rate),
+            };
+            (rate == u64::MAX, rank)
+        })
         .map(|(_, id)| id.to_owned())
 }
 
@@ -354,36 +330,8 @@ fn adapt_manifest(manifest: &str, file_id: &str, base: &reqwest::Url) -> String 
 mod tests {
     use super::*;
 
-    #[test]
-    fn honors_retry_after_seconds_dates_and_falls_back_for_missing_values() {
-        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let date = httpdate::fmt_http_date(now + Duration::from_secs(83));
-        assert_eq!(retry_delay(Some("120"), now).as_secs(), 120);
-        assert_eq!(retry_delay(Some(&date), now).as_secs(), 83);
-        for value in [None, Some("unknown"), Some("0")] {
-            assert_eq!(retry_delay(value, now).as_secs(), 60);
-        }
-    }
-
-    #[test]
-    fn playback_cooldown_blocks_early_requests_without_extending_on_click() {
-        let state = AppState::new();
-        let now = Instant::now();
-        assert!(check_playback(&state, now, None).is_ok());
-        let wait = Duration::from_secs(90);
-        assert!(matches!(
-            check_playback(&state, now, Some(wait)),
-            Err(Error::PlaybackLimited(90))
-        ));
-        assert!(matches!(
-            check_playback(&state, now, Some(Duration::from_secs(5))),
-            Err(Error::PlaybackLimited(90))
-        ));
-        assert!(matches!(
-            check_playback(&state, now + Duration::from_millis(89_500), None),
-            Err(Error::PlaybackLimited(1))
-        ));
-        assert!(check_playback(&state, now + wait, None).is_ok());
+    fn resolve_track_file(response: &serde_json::Value, uri: &str, format: &str) -> Result<String> {
+        select_track_file(response, uri, format, Quality::Automatic)
     }
 
     #[test]
@@ -480,6 +428,16 @@ mod tests {
                 {"file_id":"ffff"}
             ]}
         }}}});
+        for (quality, id) in [
+            (Quality::Low, "1122"),
+            (Quality::Normal, "aabb"),
+            (Quality::High, "abcd"),
+        ] {
+            assert_eq!(
+                select_track_file(&response, "spotify:track:test", "audio", quality).unwrap(),
+                id
+            );
+        }
         assert_eq!(
             resolve_track_file(&response, "spotify:track:test", "audio")
                 .ok()

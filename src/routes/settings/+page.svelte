@@ -3,16 +3,17 @@
 	import { ArrowUpRight, RefreshCw, Music2, Settings2 } from "@lucide/svelte";
 	import { openSpotifyAccount, signIn, errorText } from "$lib/api";
 	import ProfileAvatar from "$lib/components/ProfileAvatar.svelte";
+	import SettingRow from "$lib/components/SettingRow.svelte";
 	import ThemeMenu from "$lib/components/ThemeMenu.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { player } from "$lib/player.svelte";
-	import { preferences, type Preference } from "$lib/preferences.svelte";
+	import { preferences } from "$lib/preferences.svelte";
+	import { spotifySettings } from "$lib/spotifySettings";
 	import { spotifyData } from "$lib/spotifyData.svelte";
 	import { themes } from "$lib/themes.svelte";
 
 	const local = $derived(page.url.searchParams.get("tab") === "ssc");
 	const card = "bg-card divide-border divide-y rounded-xl px-4 @lg:px-5";
-	const row = "flex items-center justify-between gap-4 py-4";
 	const hint = "text-muted-foreground mt-1 text-sm leading-5";
 	const tab = "inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:bg-accent aria-[current=page]:bg-foreground aria-[current=page]:text-background";
 
@@ -25,20 +26,6 @@
 		}
 	}
 </script>
-
-{#snippet toggle(name: Preference, label: string, detail: string)}
-	<div class={row}>
-		<div>
-			<p class="text-sm font-medium">{label}</p>
-			<p id={name} class={hint}>{detail}</p>
-		</div>
-		<button role="switch" aria-checked={preferences.values[name]} aria-label={label} aria-describedby={name}
-			class="bg-muted-foreground/50 aria-checked:bg-primary focus-visible:ring-ring group flex h-6 w-11 shrink-0 items-center rounded-md p-1 transition-colors focus-visible:ring-2"
-			onclick={() => preferences.toggle(name)}>
-			<span class="size-4 rounded-[5px] bg-white shadow transition-transform group-aria-checked:translate-x-5 group-aria-checked:bg-primary-foreground"></span>
-		</button>
-	</div>
-{/snippet}
 
 <div class="mx-auto max-w-2xl pb-6">
 	<h1 class="text-3xl font-bold tracking-tight">Settings</h1>
@@ -67,44 +54,43 @@
 				<p class="text-muted-foreground mt-3 text-xs">Manage your plan, privacy and account details in a separate Spotify window.</p>
 			{/if}
 		</section>
-		<h2 class="mt-8 mb-3 text-lg font-semibold">Spotify in SSC</h2>
-		<section class={card}>
-			{@render toggle("hideExplicitSearch", "Hide explicit search results", "Hide tracks marked E in SSC search. Your Spotify account settings stay the same.")}
-			{@render toggle("showMixes", "Made for you", "Show your Daily Mixes on Home.")}
-			{#if player.signedIn}
-				<div class={row}>
-					<div>
-						<p class="text-sm font-medium">Refresh library</p>
-						<p class={hint} aria-live="polite">{spotifyData.loading ? "Refreshing…" : `${spotifyData.library.length} playlists · ${spotifyData.dailyMixes.length} Daily Mixes`}</p>
-					</div>
-					<Button variant="secondary" size="sm" disabled={spotifyData.loading} onclick={() => spotifyData.refresh()}>
-						<RefreshCw class={spotifyData.loading ? "animate-spin" : ""} />Refresh
-					</Button>
-				</div>
-				{#if spotifyData.libraryError || spotifyData.mixesError}
-					<p class="text-destructive py-3 text-sm" role="alert">{spotifyData.libraryError || spotifyData.mixesError}</p>
+		<p class="text-muted-foreground mt-6 text-sm">Changes save on this device. Open Spotify to manage account-wide settings.</p>
+		{#each spotifySettings as section (section.title)}
+			<h2 class="mt-7 mb-3 text-lg font-semibold">{section.title}</h2>
+			<section class={card} aria-label={section.title}>
+				{#each section.settings as setting (setting.label)}<SettingRow {setting} />{/each}
+				{#if section.title === "Your Library" && player.signedIn}
+					<SettingRow
+						setting={{
+							label: "Refresh library",
+							detail: spotifyData.loading
+								? "Refreshing…"
+								: `${spotifyData.library.length} playlists · ${spotifyData.dailyMixes.length} Daily Mixes`,
+						}}
+					>
+						<Button variant="secondary" disabled={spotifyData.loading} onclick={() => spotifyData.refresh()}>
+							<RefreshCw class={spotifyData.loading ? "animate-spin" : ""} />Refresh
+						</Button>
+					</SettingRow>
+					{#if spotifyData.libraryError || spotifyData.mixesError}
+						<p class="text-destructive py-3 text-sm" role="alert">{spotifyData.libraryError || spotifyData.mixesError}</p>
+					{/if}
 				{/if}
-			{/if}
-		</section>
+			</section>
+		{/each}
 	{:else}
 		<h2 class="mt-6 mb-3 text-lg font-semibold">Appearance</h2>
 		<section class={card}>
-			<div class={row}>
-				<div class="min-w-0">
-					<p class="text-sm font-medium">Theme</p>
-					<p class="text-muted-foreground mt-1 truncate text-sm">{themes.current}</p>
-				</div>
-				<ThemeMenu />
-			</div>
+			<SettingRow setting={{ label: "Theme", detail: themes.current }}><ThemeMenu /></SettingRow>
 		</section>
 		<h2 class="mt-7 mb-3 text-lg font-semibold">Playback</h2>
 		<section class={card}>
-			{@render toggle("autoAdvance", "Play next song", "Continue through a playlist when the current song ends.")}
-			{@render toggle("preload", "Prepare tracks in advance", "Look up upcoming and hovered tracks to reduce the wait before playback.")}
+			<SettingRow setting={{ preference: "autoAdvance", label: "Play next song", detail: "Continue through a playlist when the current song ends." }} />
+			<SettingRow setting={{ preference: "preload", label: "Prepare tracks in advance", detail: "Prepare songs when pressed and the next song in the last five seconds of playback." }} />
 		</section>
 		<h2 class="mt-7 mb-3 text-lg font-semibold">History</h2>
 		<section class={card}>
-			{@render toggle("saveRecents", "Save recently played songs", "Keep the last 16 songs on this device. Turning this off keeps existing history.")}
+			<SettingRow setting={{ preference: "saveRecents", label: "Save recently played songs", detail: "Keep the last 16 songs on this device. Turning this off keeps existing history." }} />
 		</section>
 	{/if}
 </div>

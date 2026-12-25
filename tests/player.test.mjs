@@ -2,11 +2,12 @@ import { expect, test } from "bun:test";
 
 async function withPlayer(run) {
 	let audio, session, attempts = 0;
+	const counts = { sessions: 0, licenses: 0, loads: 0, qualities: [], audio: () => audio };
 	class AudioStub extends EventTarget {
 		constructor() { super(); audio = this; }
 		paused = true;
 		readyState = 0;
-		load() { this.error = null; this.ended = false; }
+		load() { counts.loads++; this.error = null; this.ended = false; }
 		removeAttribute() {}
 		webkitSetMediaKeys(keys) { this.webkitKeys = keys; }
 		pause() { this.paused = true; this.dispatchEvent(new Event("pause")); }
@@ -14,6 +15,7 @@ async function withPlayer(run) {
 	}
 	class Keys {
 		createSession() {
+			counts.sessions++;
 			session = new EventTarget();
 			session.close = () => {};
 			return session;
@@ -31,14 +33,17 @@ async function withPlayer(run) {
 					switch (command) {
 						case "auth_status": return true;
 						case "now_playing": return null;
+						case "search":
+							return [{ uri: "seed", artist: "Artist" }, { uri: "new", artist: "Artist" }];
 						case "resolve_media":
+							counts.qualities.push(args.quality);
 							attempts++;
 							if (args.uri === "limited") throw { kind: "playback_limited", message: 90 };
 							if (args.uri === "missing") throw { kind: "track_unavailable", message: "Unavailable" };
 							if (args.uri === "offline") throw { kind: "network", message: "Offline" };
 							return { playlistUrl: "mock.m3u8" };
 						case "fairplay_certificate": return [1];
-						case "fairplay_license": throw { kind: "network", message: "Mock HTTP 403" };
+						case "fairplay_license": counts.licenses++; throw { kind: "network", message: "Mock HTTP 403" };
 						default: throw Error(command);
 					}
 				},
@@ -49,7 +54,7 @@ async function withPlayer(run) {
 	try {
 		const { player } = await import("../src/lib/player.svelte.ts");
 		cleanup = player.start();
-		await run(player, audio, () => session, () => attempts);
+		await run(player, audio, () => session, () => attempts, counts);
 	} finally {
 		cleanup?.();
 		for (const [key, value] of previous) {
@@ -59,8 +64,8 @@ async function withPlayer(run) {
 	}
 }
 
-test("buffering, failed license, late decode error and retry", () =>
-	withPlayer(async (player, audio, session, attempts) => {
+test("duplicate player events share a license request and a failed license allows a fresh retry", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
 		await player.play({ uri: "mock" });
 		expect(player.buffering).toBe(true);
 		expect(player.now.playing).toBe(false);
@@ -68,10 +73,14 @@ test("buffering, failed license, late decode error and retry", () =>
 		const initData = Buffer.alloc(4 + uri.length);
 		initData.writeUInt32LE(uri.length);
 		uri.copy(initData, 4);
-		audio.dispatchEvent(Object.assign(new Event("webkitneedkey"), { initData }));
+		for (let i = 0; i < 2; i++) audio.dispatchEvent(Object.assign(new Event("webkitneedkey"), { initData }));
 		await Bun.sleep(0);
-		session().dispatchEvent(Object.assign(new Event("webkitkeymessage"), { message: new Uint8Array([1]) }));
+		expect(counts.sessions).toBe(1);
+		for (let i = 0; i < 2; i++) {
+			session().dispatchEvent(Object.assign(new Event("webkitkeymessage"), { message: new Uint8Array([1]) }));
+		}
 		await Bun.sleep(0);
+		expect(counts.licenses).toBe(1);
 		expect(audio.paused).toBe(true);
 		expect(player.buffering).toBe(false);
 		audio.error = { code: 3 };
@@ -80,6 +89,9 @@ test("buffering, failed license, late decode error and retry", () =>
 		player.send({ action: "toggle" });
 		await Bun.sleep(0);
 		expect(attempts()).toBe(2);
+		audio.dispatchEvent(Object.assign(new Event("webkitneedkey"), { initData }));
+		await Bun.sleep(0);
+		expect(counts.sessions).toBe(2);
 		audio.readyState = 4;
 		audio.dispatchEvent(new Event("playing"));
 		expect(player.now.playing).toBe(true);
@@ -175,14 +187,44 @@ test("preparing a selection shares the pending lookup and never starts playback 
 		expect(audio.paused).toBe(false);
 	}));
 
-test("immediate next and previous use warm manifests without changing the current song early", () =>
+test("selecting the same track twice does not reload the player", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const track = { uri: "same" };
+		await Promise.all([player.play(track), player.play(track)]);
+		audio.readyState = 4;
+		audio.currentTime = 20;
+		await player.play(track);
+		expect(audio.currentTime).toBe(0);
+		expect(counts.loads).toBe(0);
+		expect(attempts()).toBe(1);
+	}));
+
+test("browsing and focusing rows make no media requests, pressing and playing share one lookup", () =>
+	withPlayer(async (player, audio, session, attempts) => {
+		const { prepareTrack } = await import("../src/lib/actions.ts");
+		const node = new EventTarget();
+		const track = { uri: "pressed" };
+		const detach = prepareTrack(track)(node);
+		node.dispatchEvent(new Event("pointerenter"));
+		node.dispatchEvent(new Event("focus"));
+		node.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 2, isPrimary: true }));
+		await Bun.sleep(120);
+		expect(attempts()).toBe(0);
+		node.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 0, isPrimary: true }));
+		expect(attempts()).toBe(1);
+		await player.play(track);
+		expect(attempts()).toBe(1);
+		detach();
+	}));
+
+test("only preload the upcoming song in the final five seconds and share it with Next", () =>
 	withPlayer(async (player, audio, session, attempts) => {
 		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
 		audio.duration = 120;
 		audio.readyState = 4;
 		audio.currentTime = 0;
 		audio.dispatchEvent(new Event("playing"));
-		expect(attempts()).toBe(2);
+		expect(attempts()).toBe(1);
 		audio.currentTime = 115;
 		audio.dispatchEvent(new Event("timeupdate"));
 		audio.dispatchEvent(new Event("timeupdate"));
@@ -214,7 +256,7 @@ test("refreshes an evicted next track near the end without repeated lookups", ()
 		audio.duration = 150;
 		audio.currentTime = 1;
 		audio.dispatchEvent(new Event("playing"));
-		for (const uri of ["C", "D", "E", "F"]) player.prepare({ uri });
+		for (const uri of ["B", "C", "D", "E", "F"]) player.prepare({ uri });
 		expect(attempts()).toBe(6);
 		audio.currentTime = 146;
 		audio.dispatchEvent(new Event("timeupdate"));
@@ -246,5 +288,118 @@ test("SSC playback switches disable preparation, history and automatic advance",
 			expect(player.canNext).toBe(false);
 		} finally {
 			Object.assign(preferences.values, before);
+		}
+	}));
+
+test("volume applies immediately and stale prepared quality is ignored after a change or stall", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const { preferences } = await import("../src/lib/preferences.svelte.ts");
+		const before = { ...preferences.values };
+		try {
+			await Bun.sleep(0);
+			player.prepare({ uri: "prepare" });
+			preferences.values.quality = "High";
+			await player.play({ uri: "prepare" });
+			preferences.values.level = "Quiet";
+			player.applyAudioSettings();
+			expect(audio.volume).toBeCloseTo(0.3);
+			audio.currentTime = 10;
+			audio.dispatchEvent(new Event("timeupdate"));
+			audio.dispatchEvent(new Event("stalled"));
+			await player.play({ uri: "after-stall" });
+			preferences.values.autoQuality = false;
+			await player.play({ uri: "manual" });
+			expect(counts.qualities).toEqual(["Automatic", "High", "Low", "High"]);
+		} finally {
+			Object.assign(preferences.values, before);
+		}
+	}));
+
+test("autoplay continues with the same artist and a private session leaves no local history", () =>
+	withPlayer(async (player, audio) => {
+		const { preferences } = await import("../src/lib/preferences.svelte.ts");
+		const { recents } = await import("../src/lib/recents.svelte.ts");
+		const before = recents.items;
+		preferences.privateSession = true;
+		preferences.values.autoplay = true;
+		try {
+			await player.play({ uri: "seed", artist: "Artist" });
+			audio.ended = true;
+			audio.dispatchEvent(new Event("ended"));
+			await Bun.sleep(0);
+			expect(player.now.track.uri).toBe("new");
+			expect(recents.items).toBe(before);
+			player.signedOut();
+			expect(preferences.privateSession).toBe(false);
+		} finally {
+			preferences.values.autoplay = false;
+			preferences.privateSession = false;
+		}
+	}));
+
+test("local files crossfade without Spotify lookups, then streaming can resume", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const { preferences } = await import("../src/lib/preferences.svelte.ts");
+		const old = globalThis.AudioContext;
+		const ramps = [];
+		const node = () => ({
+			connect(next) { return next; }, threshold: {}, ratio: {}, knee: {}, frequency: {},
+			gain: { cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime(v) { ramps.push(v); } },
+		});
+		globalThis.AudioContext = class {
+			createGain = node;
+			createBiquadFilter = node;
+			createDynamicsCompressor = node;
+			createMediaElementSource = node;
+			close() {}
+			resume() {}
+		};
+		try {
+			preferences.values.crossfade = true;
+			await player.playList("local", [{ uri: "blob:first" }, { uri: "blob:second" }]);
+			const local = counts.audio();
+			Object.assign(local, { currentTime: 27, duration: 30, readyState: 4 });
+			local.dispatchEvent(new Event("timeupdate"));
+			await Bun.sleep(0);
+			expect(player.now.track.uri).toBe("blob:second");
+			expect(ramps).toEqual([0, 1]);
+			expect(attempts()).toBe(0);
+			await player.play({ uri: "online" });
+			expect(attempts()).toBe(1);
+			expect(audio.paused).toBe(false);
+			expect(local.paused).toBe(true);
+		} finally {
+			preferences.values.crossfade = false;
+			if (old === undefined) delete globalThis.AudioContext;
+			else globalThis.AudioContext = old;
+		}
+	}));
+
+test("preference choices and switches survive reload, invalid choices and private mode do not", () =>
+	withPlayer(async () => {
+		const { preferences } = await import("../src/lib/preferences.svelte.ts");
+		const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+		let stored = '{}';
+		Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+			getItem() { return stored; }, setItem(key, contents) { stored = contents; },
+		} });
+		try {
+			const first = new preferences.constructor();
+			first.choose("quality", "High");
+			first.toggle("mono");
+			first.privateSession = true;
+			first.choose("level", "Loud");
+			const second = new preferences.constructor();
+			expect(second.values.quality).toBe("High");
+			expect(second.values.mono).toBe(true);
+			expect(second.privateSession).toBe(false);
+			stored = '{"level":"unknown","quality":false,"autoAdvance":"yes"}';
+			const invalid = new preferences.constructor();
+			expect(invalid.values.level).toBe("Normal");
+			expect(invalid.values.quality).toBe("Automatic");
+			expect(invalid.values.autoAdvance).toBe(true);
+		} finally {
+			if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+			else delete globalThis.localStorage;
 		}
 	}));

@@ -11,6 +11,10 @@
 	import TopBar from "$lib/components/TopBar.svelte";
 	import { Toaster } from "$lib/components/ui/sonner";
 	import * as Tooltip from "$lib/components/ui/tooltip";
+	import { errorText } from "$lib/api";
+	import { watchWindow } from "$lib/desktop";
+	import { bindMediaKeys } from "$lib/mediaKeys";
+	import { preferences } from "$lib/preferences.svelte";
 	import { player } from "$lib/player.svelte";
 	import { spotifyData } from "$lib/spotifyData.svelte";
 	import { ui } from "$lib/ui.svelte";
@@ -20,11 +24,22 @@
 	const duration = $derived(prefersReducedMotion.current ? 0 : 220);
 
 	onMount(() => player.start());
+	onMount(() => watchWindow((error) => toast.error(errorText(error))));
+	onMount(() => bindMediaKeys((label) => toast(label, {
+		id: "ssc-media-key", description: player.now?.track.title, duration: 1800,
+	})));
+	$effect(() => player.applyAudioSettings());
 
 	// Pull Spotify library/home data once signed in (falls back to local recents).
 	$effect(() => {
 		if (player.signedIn) void spotifyData.refresh();
 		else spotifyData.clear();
+	});
+
+	// Derived, so it only fires when the song changes and not on every time update.
+	const playing = $derived(player.now?.track.uri);
+	$effect(() => {
+		if (playing && untrack(() => preferences.values.openNowPlaying)) ui.nowPlayingOpen = true;
 	});
 
 	// Errors pop up as a note. Closing it, or the next action, clears the error.

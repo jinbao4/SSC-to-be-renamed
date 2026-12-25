@@ -28,7 +28,6 @@
 			.then((r) => {
 				if (mine !== seq || q !== query.trim()) return;
 				results = preferences.values.hideExplicitSearch ? r.filter((track) => !track.explicit) : r;
-				player.prepare(results[0]);
 			})
 			.catch((e) => {
 				if (mine !== seq) return;

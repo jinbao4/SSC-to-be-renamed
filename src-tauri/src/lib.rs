@@ -3,19 +3,38 @@ mod commands;
 mod debug;
 mod error;
 mod models;
+mod playback_limit;
 mod playlist;
 mod state;
 
 use commands::{catalog, library, lyrics, media};
+use tauri::Manager;
+
+#[tauri::command]
+fn login_start() -> bool {
+    std::env::args_os().any(|arg| arg == "--login")
+}
 
 pub fn run() {
     tauri::Builder::default()
-        .manage(state::AppState::new())
+        .plugin(tauri_plugin_autostart::Builder::new().arg("--login").build())
         .setup(|app| {
             debug::init(app.handle());
+            let cooldown = app.path().app_cache_dir().ok().and_then(|dir| {
+                std::fs::create_dir_all(&dir).ok()?;
+                Some(dir.join("playback-limit.json"))
+            });
+            let network = app.path().app_config_dir().ok().and_then(|dir| {
+                std::fs::create_dir_all(&dir).ok()?;
+                Some(dir.join("network.json"))
+            });
+            app.manage(state::AppState::new(cooldown, network));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            login_start,
+            commands::settings::proxy_settings,
+            commands::settings::open_spotify_settings,
             commands::auth::sign_in,
             commands::auth::spotify_profile,
             commands::auth::open_spotify_account,
