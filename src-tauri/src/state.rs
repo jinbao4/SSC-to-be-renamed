@@ -211,6 +211,9 @@ pub(crate) fn parse_track(data: &serde_json::Value) -> Option<Track> {
             .and_then(|v| v.as_str())
             .is_some_and(|label| label.eq_ignore_ascii_case("EXPLICIT"))
             || data["explicit"].as_bool() == Some(true),
+        // TODO: your code here. Fill these in to make artist and album names clickable.
+        artists: Vec::new(),
+        album_uri: None,
     })
 }
 

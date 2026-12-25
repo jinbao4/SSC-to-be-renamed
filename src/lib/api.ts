@@ -2,7 +2,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { isLocal } from "./localFiles.svelte";
 import type { Quality } from "./preferences.svelte";
-import type { AppError, Lyrics, NowPlaying, Playlist, Track } from "./types";
+import type { AlbumDetail, AppError, ArtistDetail, Lyrics, NowPlaying, Playlist, Track } from "./types";
 
 export const signIn = () => invoke<void>("sign_in");
 
@@ -34,6 +34,10 @@ export const playlistTracks = (uri: string) =>
 export const library = () => invoke<Playlist[]>("library");
 
 export const recentlyPlayed = () => invoke<Track[]>("recently_played");
+
+export const artist = (uri: string) => invoke<ArtistDetail>("artist", { uri });
+
+export const album = (uri: string) => invoke<AlbumDetail>("album", { uri });
 
 export const dailyMixes = () => invoke<Playlist[]>("daily_mixes");
 

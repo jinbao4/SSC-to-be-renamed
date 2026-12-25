@@ -48,6 +48,8 @@ pub fn run() {
             media::fairplay_license,
             lyrics::get_lyrics,
             catalog::search,
+            commands::artists::artist,
+            commands::artists::album,
             library::playlist_tracks,
             library::library,
             library::recently_played,

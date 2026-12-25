@@ -18,6 +18,8 @@ fn main() {
         "fairplay_license",
         "get_lyrics",
         "search",
+        "artist",
+        "album",
         "playlist_tracks",
         "library",
         "recently_played",

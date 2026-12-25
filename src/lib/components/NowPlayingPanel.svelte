@@ -4,6 +4,7 @@
 	import { page } from "$app/state";
 	import { X } from "@lucide/svelte";
 	import Ambience from "$lib/components/Ambience.svelte";
+	import ArtistLinks from "$lib/components/ArtistLinks.svelte";
 	import Cover from "$lib/components/Cover.svelte";
 	import Lyrics from "$lib/components/Lyrics.svelte";
 	import IconButton from "$lib/components/IconButton.svelte";
@@ -30,7 +31,7 @@
 
 			<div class="mt-4">
 				<p class="text-xl font-semibold tracking-tight">{track.title}</p>
-				<p class="text-muted-foreground">{#if track.explicit}<ExplicitBadge />{/if}{track.artist}</p>
+				<p class="text-muted-foreground">{#if track.explicit}<ExplicitBadge />{/if}<ArtistLinks {track} /></p>
 			</div>
 
 			{#if page.url.pathname !== "/lyrics"}

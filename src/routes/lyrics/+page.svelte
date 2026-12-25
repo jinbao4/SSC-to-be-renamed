@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Ambience from "$lib/components/Ambience.svelte";
+	import ArtistLinks from "$lib/components/ArtistLinks.svelte";
 	import Cover from "$lib/components/Cover.svelte";
 	import Lyrics from "$lib/components/Lyrics.svelte";
 	import { player } from "$lib/player.svelte";
@@ -19,7 +20,7 @@
 		<div class="hidden w-2/5 max-w-sm shrink-0 text-center @2xl:block">
 			<Cover src={track.artwork} class="rounded-xl shadow-2xl" />
 			<p class="mt-5 truncate text-2xl font-bold tracking-tight">{track.title}</p>
-			<p class="text-muted-foreground mt-1 truncate">{track.artist}</p>
+			<p class="text-muted-foreground mt-1 truncate"><ArtistLinks {track} /></p>
 		</div>
 		<div class="flex h-full min-w-0 flex-1 flex-col justify-center">
 			<Lyrics class="h-full pt-[20vh] text-3xl @4xl:text-4xl" />

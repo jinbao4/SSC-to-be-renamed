@@ -7,6 +7,36 @@ export interface Track {
 	durationMs: number;
 	artwork: string | null;
 	explicit?: boolean;
+	/** Who made it, so their names can open their pages. */
+	artists?: Link[];
+	albumUri?: string | null;
+}
+
+/** The name of something that has its own page. */
+export interface Link {
+	uri: string;
+	name: string;
+}
+
+export interface Album extends Link {
+	kind: "Album" | "Single" | "EP" | "Compilation";
+	image: string | null;
+	year: string;
+	artists: Link[];
+}
+
+export interface ArtistDetail {
+	artist: Link & { image: string | null };
+	monthlyListeners: number | null;
+	/** Most popular first. */
+	popular: Track[];
+	/** Newest first. */
+	albums: Album[];
+}
+
+export interface AlbumDetail {
+	album: Album;
+	tracks: Track[];
 }
 
 export interface Playlist {

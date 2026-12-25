@@ -36,6 +36,8 @@
       "allow-search",
       "allow-daily-mixes",
       "allow-recently-played",
+      "allow-artist",
+      "allow-album",
       "allow-playlist-tracks",
       "allow-library"
     ]

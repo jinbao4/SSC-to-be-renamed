@@ -14,6 +14,66 @@ pub struct Track {
     pub artwork: Option<String>,
     #[serde(default)]
     pub explicit: bool,
+    /// Who made it, so their names can open their pages.
+    #[serde(default)]
+    pub artists: Vec<Link>,
+    #[serde(default)]
+    pub album_uri: Option<String>,
+}
+
+/// The name of something that has its own page, such as an artist.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Link {
+    pub uri: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub enum AlbumKind {
+    Album,
+    Single,
+    #[serde(rename = "EP")]
+    Ep,
+    Compilation,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Album {
+    pub uri: String,
+    pub name: String,
+    pub kind: AlbumKind,
+    pub image: Option<String>,
+    /// Empty when unknown
+    pub year: String,
+    pub artists: Vec<Link>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Artist {
+    pub uri: String,
+    pub name: String,
+    pub image: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistDetail {
+    pub artist: Artist,
+    pub monthly_listeners: Option<u64>,
+    /// Most popular first
+    pub popular: Vec<Track>,
+    /// Newest first
+    pub albums: Vec<Album>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumDetail {
+    pub album: Album,
+    pub tracks: Vec<Track>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
