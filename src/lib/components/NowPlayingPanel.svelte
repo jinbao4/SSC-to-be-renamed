@@ -24,21 +24,13 @@
 		<IconButton label="Close" onclick={() => (ui.nowPlayingOpen = false)}><X /></IconButton>
 	</div>
 
-	<div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+	<div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
 		{#if track}
 			<Artwork src={track.artwork} class="w-full rounded-lg" />
 
 			<div class="mt-4">
 				<p class="text-xl font-semibold tracking-tight">{track.title}</p>
 				<p class="text-muted-foreground">{#if track.explicit}<ExplicitBadge />{/if}{track.artist}</p>
-				<button
-					class="text-muted-foreground hover:text-foreground mt-2 text-xs font-medium hover:underline"
-					onclick={() => {
-						if (!track) return;
-						ui.query = [track.title, track.artist.split(", ")[0]].join(" ").trim();
-						void goto("/search");
-					}}
-				>Find other versions</button>
 			</div>
 
 			{#if page.url.pathname !== "/lyrics"}
@@ -47,6 +39,15 @@
 					<Lyrics class="max-h-72" />
 				</div>
 			{/if}
+			<!-- Kept quiet on purpose, at the very bottom. -->
+			<button
+				class="text-foreground/40 hover:text-foreground/80 focus-visible:text-foreground mx-auto mt-auto pt-6 text-[11px] transition-colors duration-200 outline-none focus-visible:underline"
+				onclick={() => {
+					if (!track) return;
+					ui.query = [track.title, track.artist.split(", ")[0]].join(" ").trim();
+					void goto("/search");
+				}}>Find other versions</button
+			>
 		{:else}
 			<p class="text-muted-foreground mt-10 text-center text-sm">Nothing playing.</p>
 		{/if}
