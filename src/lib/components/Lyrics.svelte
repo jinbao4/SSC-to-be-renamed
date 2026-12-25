@@ -35,6 +35,7 @@
 	let sung = $state(0);
 	// Scrolling by hand shows every line clearly and holds off the automatic scrolling.
 	let browsing = $state(false);
+	let atTop = $state(true);
 	let timer: ReturnType<typeof setTimeout>;
 
 	const uri = $derived(player.now?.track.uri);
@@ -89,22 +90,26 @@
 
 	function look(index: number) {
 		if (index === active) return "";
-		if (browsing) return "opacity:.6";
+		if (browsing) return "opacity:.7";
+		// Nothing is sung yet, so keep the opening lines easy to read.
+		if (active < 0) return `opacity:${Math.max(0.5, 1 - index * 0.12)}`;
 		const away = Math.abs(index - active);
-		return `opacity:${Math.max(0.2, 0.55 - away * 0.07)};filter:blur(${Math.min(away * 0.6, 3)}px)`;
+		return `opacity:${Math.max(0.3, 0.7 - away * 0.08)};filter:blur(${Math.min((away - 1) * 0.5, 2)}px)`;
 	}
 </script>
 
 {#if lines.length}
 	<div
 		bind:this={list}
+		onscroll={() => (atTop = (list?.scrollTop ?? 0) < 4)}
 		onwheel={browse}
 		ontouchmove={browse}
 		onfocusin={browse}
 		role="group"
 		aria-label="Lyrics"
 		class={cn(
-			"relative flex flex-col items-start gap-[0.6em] overflow-y-auto text-2xl leading-tight font-bold tracking-tight [mask-image:linear-gradient(transparent,#000_15%,#000_65%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+			"relative flex flex-col items-start gap-[0.6em] overflow-y-auto text-2xl leading-tight font-bold tracking-tight [mask-image:linear-gradient(transparent,#000_var(--fade),#000_65%,transparent)]",
+			atTop ? "[--fade:0%]" : "[--fade:15%]",
 			className,
 		)}
 	>
@@ -116,7 +121,7 @@
 					browsing = false;
 					player.send({ action: "seek", value: line.timeMs });
 				}}
-				class="focus-visible:ring-ring/50 shrink-0 origin-left scale-95 rounded-md text-left transition-[opacity,filter,scale] duration-500 ease-out outline-none first:mt-[30%] last:mb-[60%] hover:opacity-100! hover:blur-none! focus-visible:ring-3 aria-[current=true]:scale-100"
+				class="focus-visible:ring-ring/50 shrink-0 origin-left scale-95 rounded-md text-left transition-[opacity,filter,scale] duration-500 ease-out outline-none last:mb-[60%] hover:opacity-100! hover:blur-none! focus-visible:ring-3 aria-[current=true]:scale-100"
 			>
 				{#if line.text}
 					{#each line.text.split(/\s+/) as word, w (w)}
@@ -137,7 +142,7 @@
 		{/each}
 	</div>
 {:else if lyrics?.plain}
-	<p class={cn("text-foreground/80 overflow-y-auto text-base leading-relaxed whitespace-pre-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", className)}>{lyrics.plain}</p>
+	<p class={cn("text-foreground/80 overflow-y-auto text-base leading-relaxed whitespace-pre-line", className)}>{lyrics.plain}</p>
 {:else}
 	<p class="text-muted-foreground text-sm" role="status">
 		{#if !uri}Play a song to see its lyrics.
@@ -149,7 +154,7 @@
 
 <style>
 	.lyric-word {
-		color: color-mix(in oklab, var(--foreground) 45%, transparent);
+		color: color-mix(in oklab, var(--foreground) 55%, transparent);
 		transition:
 			color 350ms ease-out,
 			text-shadow 600ms ease-out;

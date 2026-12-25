@@ -24,7 +24,7 @@
 		<IconButton label="Close" onclick={() => (ui.nowPlayingOpen = false)}><X /></IconButton>
 	</div>
 
-	<div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+	<div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
 		{#if track}
 			<Artwork src={track.artwork} class="w-full rounded-lg" />
 
@@ -34,10 +34,7 @@
 			</div>
 
 			{#if page.url.pathname !== "/lyrics"}
-				<div class="bg-foreground/5 mt-5 rounded-lg p-4">
-					<p class="mb-3 text-sm font-semibold">Lyrics</p>
-					<Lyrics class="max-h-72" />
-				</div>
+				<Lyrics class="mt-6 max-h-72 text-xl" />
 			{/if}
 			<!-- Kept quiet on purpose, at the very bottom. -->
 			<button
