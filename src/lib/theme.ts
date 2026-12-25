@@ -58,20 +58,17 @@ export function contrast(a: string, b: string): number {
 }
 
 /**
- * How strongly a cover may tint the now-playing panel and player bar: the most that
- * still leaves text readable over a pure black or white one.
+ * How strongly a cover may colour the now-playing panel: the most that still leaves
+ * text readable over a pure black or white one. Smaller text there is 80% of `text`.
  */
-function ambienceOpacity({ text, subtext, main, player }: Colors, light: boolean): number {
-	const covers = ["#000000", light ? "#ffffff" : "#999999"];
+function ambienceOpacity({ text, main }: Colors, light: boolean): number {
+	const covers = ["#000000", light ? "#ffffff" : "#808080"];
 	const readable = (opacity: number) =>
-		[main, player].every((surface) =>
-			covers.every((cover) => {
-				const tinted = mix(surface, cover, opacity);
-				const enough = Math.min(3.5, contrast(subtext, surface) * 0.75);
-				return contrast(text, tinted) >= 4.5 && contrast(subtext, tinted) >= enough;
-			}),
-		);
-	return [0.5, 0.4, 0.3, 0.2].find(readable) ?? 0.15;
+		covers.every((cover) => {
+			const tinted = mix(main, cover, opacity);
+			return contrast(text, tinted) >= 4.5 && contrast(mix(text, tinted, 0.2), tinted) >= 3;
+		});
+	return [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2].find(readable) ?? 0.15;
 }
 
 /**
@@ -114,7 +111,7 @@ export function themeVars(colors: Colors): Record<string, string> {
 
 	const vars = Object.fromEntries(Object.entries(full).map(([k, v]) => [`--spice-${k}`, v]));
 	vars["--ambience-opacity"] = String(ambienceOpacity(full, light));
-	vars["--ambience-brightness"] = light ? "1" : "0.6";
+	vars["--ambience-brightness"] = light ? "1" : "0.5";
 	vars["--primary-foreground"] = contrast(main, button) >= contrast(text, button) ? main : text;
 	return vars;
 }

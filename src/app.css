@@ -89,8 +89,8 @@
 	--chart-4: oklch(0.371 0 0);
 	--chart-5: oklch(0.269 0 0);
 	--player: var(--spice-player);
-	--ambience-opacity: 0.4;
-	--ambience-brightness: 0.6;
+	--ambience-opacity: 0.9;
+	--ambience-brightness: 0.5;
 	--sidebar: var(--spice-sidebar);
 	--sidebar-foreground: var(--spice-text);
 	--sidebar-primary: var(--spice-button);

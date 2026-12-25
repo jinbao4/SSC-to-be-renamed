@@ -63,9 +63,9 @@ test("keeps text readable on awkward themes", () => {
 
 test("tones the cover glow down on themes it would make hard to read", () => {
 	const strong = themeVars({ main: "#121212", text: "#ffffff", subtext: "#b3b3b3", player: "#000000" });
-	assert.ok(Number(strong["--ambience-opacity"]) >= 0.4);
+	assert.ok(Number(strong["--ambience-opacity"]) >= 0.8);
 	const light = themeVars({ main: "#eff1f5", text: "#4c4f69", subtext: "#5c5f77", player: "#dce0e8" });
-	assert.ok(Number(light["--ambience-opacity"]) < 0.4);
+	assert.ok(Number(light["--ambience-opacity"]) < 0.8);
 });
 
 test("every bundled Spicetify theme is usable and has its own name", async () => {
