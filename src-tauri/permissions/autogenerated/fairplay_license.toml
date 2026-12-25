@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fairplay-license"
+description = "Enables the fairplay_license command without any pre-configured scope."
+commands.allow = ["fairplay_license"]
+
+[[permission]]
+identifier = "deny-fairplay-license"
+description = "Denies the fairplay_license command without any pre-configured scope."
+commands.deny = ["fairplay_license"]

@@ -59,7 +59,9 @@ pub async fn resolve_media(
     let file_id = media_file_id(&body, &uri, format)
         .ok_or_else(|| Error::Other("Spotify returned no playable audio for this track".into()))?;
     if !is_hex_id(&file_id) {
-        return Err(Error::Other("Spotify returned an invalid media file ID".into()));
+        return Err(Error::Other(
+            "Spotify returned an invalid media file ID".into(),
+        ));
     }
 
     let response = state
@@ -89,7 +91,9 @@ pub async fn resolve_media(
     let base = response.url().clone();
     let manifest = response.text().await?;
     if manifest.len() > 2_000_000 || !manifest.starts_with("#EXTM3U") {
-        return Err(Error::Other("Spotify returned an invalid media manifest".into()));
+        return Err(Error::Other(
+            "Spotify returned an invalid media manifest".into(),
+        ));
     }
     Ok(MediaSource {
         manifest: adapt_manifest(&manifest, &file_id, &base),
@@ -199,9 +203,7 @@ fn media_file_id(response: &serde_json::Value, uri: &str, format: &str) -> Optio
 }
 
 fn is_hex_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() % 2 == 0
-        && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+    !id.is_empty() && id.len() % 2 == 0 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn adapt_manifest(manifest: &str, file_id: &str, base: &reqwest::Url) -> String {
