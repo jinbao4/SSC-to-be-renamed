@@ -322,8 +322,37 @@ async function listenTo(counts, session) {
 	return { audio, session: session() };
 }
 
-test("going back to a song that played doesn't load it again", () =>
+async function withKeptSongs(run) {
+	const { preferences } = await import("../src/lib/preferences.svelte.ts");
+	preferences.values.keepSongs = true;
+	try { await withPlayer(run); } finally { preferences.values.keepSongs = false; }
+}
+
+test("each song is closed before the next one loads", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
+		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
+		const first = await listenTo(counts, session);
+		let closed = false;
+		first.session.close = () => (closed = true);
+		const ipc = window.__TAURI_INTERNALS__;
+		const invoke = ipc.invoke;
+		let closedFirst;
+		ipc.invoke = (command, args) => {
+			if (command === "resolve_media") closedFirst = closed;
+			return invoke(command, args);
+		};
+		await player.step(1);
+		expect(closedFirst).toBe(true);
+		// The same player is used again, so nothing of the first song is left open.
+		expect(counts.audio()).toBe(first.audio);
+		// Going back opens the song afresh instead of reviving the closed one.
+		await player.step(-1);
+		const again = await listenTo(counts, session);
+		expect(again.session).not.toBe(first.session);
+	}));
+
+test("going back to a song that played doesn't load it again", () =>
+	withKeptSongs(async (player, audio, session, attempts, counts) => {
 		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
 		const first = await listenTo(counts, session);
 		let closed = 0;
@@ -352,7 +381,7 @@ test("going back to a song that played doesn't load it again", () =>
 	}));
 
 test("songs stay loaded all session, up to a limit", () =>
-	withPlayer(async (player, audio, session, attempts, counts) => {
+	withKeptSongs(async (player, audio, session, attempts, counts) => {
 		await player.playList("mix", Array.from({ length: 17 }, (_, i) => ({ uri: `S${i}` })));
 		const songs = [await listenTo(counts, session)];
 		let closed = 0;
@@ -370,7 +399,7 @@ test("songs stay loaded all session, up to a limit", () =>
 	}));
 
 test("a kept song that has gone stale loads again where it was", () =>
-	withPlayer(async (player, audio, session, attempts, counts) => {
+	withKeptSongs(async (player, audio, session, attempts, counts) => {
 		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
 		const first = await listenTo(counts, session);
 		await player.step(1);
@@ -395,7 +424,7 @@ test("a kept song that has gone stale loads again where it was", () =>
 	}));
 
 test("a loaded song still plays during a 429 wait", () =>
-	withPlayer(async (player, audio, session, attempts, counts) => {
+	withKeptSongs(async (player, audio, session, attempts, counts) => {
 		await player.playList("mix", [{ uri: "A" }, { uri: "limited" }]);
 		const first = await listenTo(counts, session);
 		await player.step(1);

@@ -61,8 +61,9 @@ function savedVolume() {
 // don't ask for one.
 const QUICK_SKIP_MS = 1000;
 const SKIP_PAUSE_MS = 500;
-// Songs that have played stay loaded until SSC closes, so going back to one is
-// quick and doesn't use another license. They're only ever in memory. The limit
+// With "Keep played songs ready" on, songs that have played stay loaded until SSC
+// closes, so going back to one is quick and doesn't use another license. Otherwise
+// each song is closed before the next one loads. They're only ever in memory. The limit
 // stops a long session from filling it, and drops the oldest first.
 const KEEP_SONGS = 15;
 
@@ -356,7 +357,8 @@ class Player {
 	#swap(uri: string) {
 		const back = this.#isKept(uri) ? this.#kept.find((song) => song.uri === uri) : undefined;
 		const audio = this.#stream;
-		const played = audio && this.#audio === audio && this.#track && this.#track.uri !== uri && !this.#failed
+		const keeping = preferences.values.keepSongs;
+		const played = keeping && audio && this.#audio === audio && this.#track && this.#track.uri !== uri && !this.#failed
 			&& !audio.error && audio.readyState > 0 && this.#sessions.size > 0
 			&& (audio.currentTime > 0 || this.#returned);
 		if (played) {
@@ -371,7 +373,7 @@ class Player {
 		}
 		this.#resetSessions();
 		const spare = this.#kept.filter((song) => song !== back && song.uri !== uri && !song.audio.error);
-		const keep = spare.slice(-KEEP_SONGS);
+		const keep = keeping ? spare.slice(-KEEP_SONGS) : [];
 		for (const song of this.#kept) if (song !== back && !keep.includes(song)) this.#unload(song);
 		this.#kept = keep;
 		if (back) {

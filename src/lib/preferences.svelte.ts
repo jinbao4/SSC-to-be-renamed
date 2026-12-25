@@ -4,6 +4,7 @@ const defaults = {
 	hideExplicitSearch: false,
 	autoAdvance: true,
 	preload: true,
+	keepSongs: false,
 	saveRecents: true,
 	rememberQueue: true,
 	compactLibrary: false,
