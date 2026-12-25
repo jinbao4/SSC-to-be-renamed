@@ -10,6 +10,8 @@ pub enum Error {
     NotImplemented(&'static str),
     InvalidInput(&'static str),
     TrackUnavailable(&'static str),
+    /// Seconds until SSC will accept another playback request.
+    PlaybackLimited(u64),
     Network(String),
     Other(String),
 }

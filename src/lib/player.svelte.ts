@@ -421,7 +421,9 @@ class Player {
 					if (!license.length) throw new Error("Spotify returned an empty license.");
 					session.update(license);
 				} catch (error) {
-					if (source === this.#source) this.#fail(`FairPlay license failed — ${errorText(error)}`);
+					if (source !== this.#source) return;
+					const reason = errorText(error);
+					this.#fail(toAppError(error).kind === "playback_limited" ? reason : `FairPlay license failed — ${reason}`);
 				}
 			});
 			session.addEventListener("webkitkeyerror", () => {

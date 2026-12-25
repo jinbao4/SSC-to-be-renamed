@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::time::{Duration, Instant, SystemTime};
 use tauri::{State, WebviewWindow};
 
 use crate::{
@@ -13,6 +14,47 @@ pub struct MediaSource {
     file_id: String,
 }
 
+fn retry_delay(header: Option<&str>, now: SystemTime) -> Duration {
+    let delay = header.and_then(|value| {
+        let value = value.trim();
+        if let Ok(seconds) = value.parse::<u64>() {
+            return Some(Duration::from_secs(seconds));
+        }
+        httpdate::parse_http_date(value)
+            .ok()?
+            .duration_since(now)
+            .ok()
+    });
+    delay
+        .filter(|d| !d.is_zero())
+        .unwrap_or(Duration::from_secs(60))
+}
+
+// Share the license cooldown across tracks and webview reloads. Late responses
+// from overlapping requests must never shorten an existing wait.
+fn check_playback(state: &AppState, now: Instant, delay: Option<Duration>) -> Result<()> {
+    let mut deadline = state
+        .playback_retry_at
+        .lock()
+        .map_err(|_| Error::Other("playback state is unavailable".into()))?;
+    if let Some(delay) = delay {
+        let until = now
+            .checked_add(delay)
+            .unwrap_or_else(|| now + Duration::from_secs(60));
+        *deadline = Some(deadline.unwrap_or(now).max(until));
+    }
+    if let Some(until) = *deadline {
+        if until > now {
+            let wait = until - now;
+            return Err(Error::PlaybackLimited(
+                wait.as_secs() + u64::from(wait.subsec_nanos() != 0),
+            ));
+        }
+        *deadline = None;
+    }
+    Ok(())
+}
+
 #[tauri::command(async)]
 pub async fn resolve_media(
     window: WebviewWindow,
@@ -20,6 +62,7 @@ pub async fn resolve_media(
     uri: String,
 ) -> Result<MediaSource> {
     ensure_main_window(&window)?;
+    check_playback(&state, Instant::now(), None)?;
     let id = uri
         .strip_prefix("spotify:track:")
         .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()))
@@ -134,6 +177,7 @@ pub async fn fairplay_license(
     challenge: Vec<u8>,
 ) -> Result<Vec<u8>> {
     ensure_main_window(&window)?;
+    check_playback(&state, Instant::now(), None)?;
     crate::debug::log("FairPlay license requested");
     if challenge.is_empty() || challenge.len() > 1_000_000 {
         return Err(Error::InvalidInput("invalid FairPlay license challenge"));
@@ -160,9 +204,13 @@ pub async fn fairplay_license(
         ));
     }
     if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-        return Err(Error::Network(
-            "Spotify is limiting playback requests (429). Wait before trying again.".into(),
-        ));
+        let header = response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok());
+        let delay = retry_delay(header, SystemTime::now());
+        crate::debug::log(&format!("Playback limited (429), waiting {delay:?}"));
+        check_playback(&state, Instant::now(), Some(delay))?;
     }
     if response.status() == reqwest::StatusCode::FORBIDDEN {
         return Err(Error::Network("Spotify denied playback (403). Check whether this track plays in Spotify with the same account.".into()));
@@ -305,6 +353,38 @@ fn adapt_manifest(manifest: &str, file_id: &str, base: &reqwest::Url) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn honors_retry_after_seconds_dates_and_falls_back_for_missing_values() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let date = httpdate::fmt_http_date(now + Duration::from_secs(83));
+        assert_eq!(retry_delay(Some("120"), now).as_secs(), 120);
+        assert_eq!(retry_delay(Some(&date), now).as_secs(), 83);
+        for value in [None, Some("unknown"), Some("0")] {
+            assert_eq!(retry_delay(value, now).as_secs(), 60);
+        }
+    }
+
+    #[test]
+    fn playback_cooldown_blocks_early_requests_without_extending_on_click() {
+        let state = AppState::new();
+        let now = Instant::now();
+        assert!(check_playback(&state, now, None).is_ok());
+        let wait = Duration::from_secs(90);
+        assert!(matches!(
+            check_playback(&state, now, Some(wait)),
+            Err(Error::PlaybackLimited(90))
+        ));
+        assert!(matches!(
+            check_playback(&state, now, Some(Duration::from_secs(5))),
+            Err(Error::PlaybackLimited(90))
+        ));
+        assert!(matches!(
+            check_playback(&state, now + Duration::from_millis(89_500), None),
+            Err(Error::PlaybackLimited(1))
+        ));
+        assert!(check_playback(&state, now + wait, None).is_ok());
+    }
 
     #[test]
     fn resolves_track_audio_and_ignores_video_entries() {

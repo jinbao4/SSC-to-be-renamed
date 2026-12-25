@@ -39,5 +39,10 @@ export function toAppError(e: unknown): AppError {
 
 export function errorText(e: unknown): string {
 	const { kind, message } = toAppError(e);
+	if (kind === "playback_limited") {
+		const retry = new Date(Date.now() + message * 1000);
+		const when = message >= 86400 ? retry.toLocaleString() : retry.toLocaleTimeString();
+		return `Spotify is limiting playback (429). Try pressing Play again after ${when}.`;
+	}
 	return kind === "not_implemented" ? `${message} isn't written yet` : message;
 }

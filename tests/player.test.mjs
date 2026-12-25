@@ -33,6 +33,7 @@ async function withPlayer(run) {
 						case "now_playing": return null;
 						case "resolve_media":
 							attempts++;
+							if (args.uri === "limited") throw { kind: "playback_limited", message: 90 };
 							if (args.uri === "missing") throw { kind: "track_unavailable", message: "Unavailable" };
 							if (args.uri === "offline") throw { kind: "network", message: "Offline" };
 							return { playlistUrl: "mock.m3u8" };
@@ -129,6 +130,24 @@ test("playlist skips unavailable tracks in either direction but respects explici
 		await player.step(1);
 		expect(player.index).toBe(3);
 		expect(player.error).toBe("Offline");
+	}));
+
+test("a playback cooldown shows the local retry time and stops queue navigation", () =>
+	withPlayer(async (player, audio, session, attempts) => {
+		const original = Date.now;
+		const now = new Date(2026, 11, 25, 16, 0, 0).getTime();
+		try {
+			Date.now = () => now;
+			await player.playList("mix", [{ uri: "limited" }, { uri: "B" }]);
+			expect(player.error).toContain("429");
+			expect(player.error).toContain(new Date(now + 90_000).toLocaleTimeString());
+			expect(attempts()).toBe(1);
+			expect(player.index).toBe(0);
+			expect(player.buffering).toBe(false);
+			expect(audio.paused).toBe(true);
+		} finally {
+			Date.now = original;
+		}
 	}));
 
 test("repeat stops after one pass over an unavailable playlist", () =>

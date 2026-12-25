@@ -2778,6 +2778,7 @@ name = "ssc"
 version = "0.1.0"
 dependencies = [
  "http-body-util",
+ "httpdate",
  "hyper",
  "hyper-util",
  "reqwest 0.12.28",

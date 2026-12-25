@@ -13,6 +13,7 @@ pub struct AppState {
     pub identity: Mutex<Option<Identity>>,
     pub web_player: Mutex<Option<WebviewWindow>>,
     pub now_playing: Mutex<Option<NowPlaying>>,
+    pub playback_retry_at: Mutex<Option<std::time::Instant>>,
     pub http: reqwest::Client,
 }
 
@@ -27,6 +28,7 @@ impl AppState {
             identity: Mutex::new(None),
             web_player: Mutex::new(None),
             now_playing: Mutex::new(None),
+            playback_retry_at: Mutex::new(None),
             http,
         }
     }
