@@ -213,7 +213,7 @@ pub fn init(app: &AppHandle) {
     }
 }
 
-fn log(line: &str) {
+pub(crate) fn log(line: &str) {
     let Some((start, file)) = LOG.get() else {
         return;
     };

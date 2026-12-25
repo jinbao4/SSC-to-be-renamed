@@ -5,7 +5,7 @@ mod error;
 mod models;
 mod state;
 
-use commands::{catalog, lyrics, media};
+use commands::{catalog, library, lyrics, media};
 
 pub fn run() {
     tauri::Builder::default()
@@ -26,6 +26,10 @@ pub fn run() {
             media::fairplay_license,
             lyrics::get_lyrics,
             catalog::search,
+            library::playlist_tracks,
+            library::library,
+            library::recently_played,
+            library::daily_mixes,
         ])
         .run(tauri::generate_context!())
         .expect("unable to start SSC")

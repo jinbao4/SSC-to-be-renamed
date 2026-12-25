@@ -50,12 +50,6 @@ impl AppState {
     }
 
     pub async fn search_tracks(&self, query: &str) -> Result<Vec<Track>> {
-        let identity = self.identity()?;
-        if identity.client_token.is_empty() {
-            return Err(Error::Other(
-                "Spotify has not supplied its client token yet; try again shortly".into(),
-            ));
-        }
         let variables = serde_json::json!({
             "searchTerm": query,
             "offset": 0,
@@ -65,13 +59,35 @@ impl AppState {
             "includePreReleases": false,
             "includeAuthors": false
         });
+        let response = self
+            .pathfinder(
+                "searchTracks",
+                "b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751",
+                variables,
+            )
+            .await?;
+        parse_search_tracks(&response)
+    }
+
+    pub async fn pathfinder(
+        &self,
+        operation: &str,
+        hash: &str,
+        variables: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        let identity = self.identity()?;
+        if identity.client_token.is_empty() {
+            return Err(Error::Other(
+                "Spotify has not supplied its client token yet; try again shortly".into(),
+            ));
+        }
         let body = serde_json::json!({
             "variables": variables,
-            "operationName": "searchTracks",
+            "operationName": operation,
             "extensions": {
                 "persistedQuery": {
                     "version": 1,
-                    "sha256Hash": "b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751"
+                    "sha256Hash": hash
                 }
             }
         });
@@ -106,13 +122,12 @@ impl AppState {
         }
         if !response.status().is_success() {
             return Err(Error::Network(format!(
-                "Spotify search returned {}",
+                "Spotify {operation} returned {}",
                 response.status()
             )));
         }
 
-        let response: serde_json::Value = response.json().await?;
-        parse_search_tracks(&response)
+        Ok(response.json().await?)
     }
 }
 
@@ -122,64 +137,58 @@ fn parse_search_tracks(response: &serde_json::Value) -> Result<Vec<Track>> {
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| Error::Other("Spotify returned an unexpected search response".into()))?;
 
-    let mut tracks = Vec::with_capacity(items.len());
-    for item in items {
-        let Some(data) = item.pointer("/item/data") else {
-            continue;
-        };
-        let Some(uri) = data.get("uri").and_then(serde_json::Value::as_str) else {
-            continue;
-        };
-        if !uri.starts_with("spotify:track:") {
-            continue;
-        }
-        let Some(title) = data
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .filter(|title| !title.trim().is_empty())
-        else {
-            continue;
-        };
-        let artists = data
-            .pointer("/artists/items")
-            .and_then(serde_json::Value::as_array)
-            .map(|artists| {
-                artists
-                    .iter()
-                    .filter_map(|artist| {
-                        artist
-                            .pointer("/profile/name")
-                            .and_then(serde_json::Value::as_str)
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            })
-            .unwrap_or_default();
-        let album = data
-            .pointer("/albumOfTrack/name")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default();
-        let duration_ms = data
-            .pointer("/duration/totalMilliseconds")
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or_default();
-        let artwork = data
-            .pointer("/albumOfTrack/coverArt/sources")
-            .and_then(serde_json::Value::as_array)
-            .and_then(|sources| sources.first())
-            .and_then(|source| source.get("url"))
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string);
-        tracks.push(Track {
-            uri: uri.to_string(),
-            title: title.to_string(),
-            artist: artists,
-            album: album.to_string(),
-            duration_ms,
-            artwork,
-        });
-    }
+    let tracks: Vec<_> = items
+        .iter()
+        .filter_map(|item| parse_track(&item["item"]["data"]))
+        .collect();
     Ok(tracks)
+}
+
+pub(crate) fn parse_track(data: &serde_json::Value) -> Option<Track> {
+    let uri = data["uri"].as_str()?.strip_prefix("spotify:track:")?;
+    if uri.is_empty() || !uri.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let title = data["name"].as_str().filter(|v| !v.trim().is_empty())?;
+    let artists = data
+        .pointer("/artists/items")
+        .and_then(serde_json::Value::as_array)
+        .map(|artists| {
+            artists
+                .iter()
+                .filter_map(|artist| {
+                    artist
+                        .pointer("/profile/name")
+                        .and_then(serde_json::Value::as_str)
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default();
+    let album = data
+        .pointer("/albumOfTrack/name")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let duration_ms = data
+        .pointer("/duration/totalMilliseconds")
+        .or_else(|| data.pointer("/trackDuration/totalMilliseconds"))
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or_default();
+    let artwork = data
+        .pointer("/albumOfTrack/coverArt/sources")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|sources| sources.first())
+        .and_then(|source| source.get("url"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+    Some(Track {
+        uri: format!("spotify:track:{uri}"),
+        title: title.to_string(),
+        artist: artists,
+        album: album.to_string(),
+        duration_ms,
+        artwork,
+    })
 }
 
 #[cfg(test)]

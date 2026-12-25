@@ -8,6 +8,13 @@ export interface Track {
 	artwork: string | null;
 }
 
+export interface Playlist {
+	uri: string;
+	name: string;
+	description: string;
+	image: string | null;
+}
+
 export interface NowPlaying {
 	track: Track;
 	playing: boolean;

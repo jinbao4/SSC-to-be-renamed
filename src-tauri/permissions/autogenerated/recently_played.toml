@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-recently-played"
+description = "Enables the recently_played command without any pre-configured scope."
+commands.allow = ["recently_played"]
+
+[[permission]]
+identifier = "deny-recently-played"
+description = "Denies the recently_played command without any pre-configured scope."
+commands.deny = ["recently_played"]

@@ -13,6 +13,10 @@ fn main() {
         "fairplay_license",
         "get_lyrics",
         "search",
+        "playlist_tracks",
+        "library",
+        "recently_played",
+        "daily_mixes",
     ];
     tauri_build::try_build(
         tauri_build::Attributes::new()

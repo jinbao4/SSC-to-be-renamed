@@ -1,0 +1,50 @@
+import {
+	errorText,
+	dailyMixes as fetchDailyMixes,
+	library as fetchLibrary,
+	recentlyPlayed as fetchRecentlyPlayed,
+} from "./api";
+import type { Playlist, Track } from "./types";
+
+class SpotifyData {
+	library = $state<Playlist[]>([]);
+	recentlyPlayed = $state<Track[]>([]);
+	dailyMixes = $state<Playlist[]>([]);
+
+	mixesError = $state("");
+	libraryError = $state("");
+	loading = $state(false);
+	#request = 0;
+
+	clear() {
+		this.#request++;
+		this.loading = false;
+		this.library = [];
+		this.recentlyPlayed = [];
+		this.dailyMixes = [];
+		this.mixesError = "";
+		this.libraryError = "";
+	}
+
+	async refresh() {
+		const request = ++this.#request;
+		this.loading = true;
+		this.mixesError = "";
+		this.libraryError = "";
+		const [mixes, library, recent] = await Promise.allSettled([
+			fetchDailyMixes(),
+			fetchLibrary(),
+			fetchRecentlyPlayed(),
+		]);
+		// A response from a previous account must never repopulate Home.
+		if (request !== this.#request) return;
+		this.loading = false;
+		if (mixes.status === "fulfilled") this.dailyMixes = mixes.value;
+		else this.mixesError = errorText(mixes.reason);
+		if (library.status === "fulfilled") this.library = library.value;
+		else this.libraryError = errorText(library.reason);
+		if (recent.status === "fulfilled") this.recentlyPlayed = recent.value;
+	}
+}
+
+export const spotifyData = new SpotifyData();

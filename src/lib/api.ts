@@ -1,6 +1,6 @@
 // The only file that calls Rust. One function per command.
 import { invoke } from "@tauri-apps/api/core";
-import type { AppError, Lyrics, NowPlaying, Track } from "./types";
+import type { AppError, Lyrics, NowPlaying, Playlist, Track } from "./types";
 
 export const signIn = () => invoke<void>("sign_in");
 
@@ -23,6 +23,14 @@ export const getLyrics = ({ title, artist, album, durationMs }: Track) =>
 	invoke<Lyrics | null>("get_lyrics", { title, artist, album, durationMs });
 
 export const search = (query: string) => invoke<Track[]>("search", { query });
+
+export const playlistTracks = (uri: string) =>
+	invoke<{ playlist: Playlist; tracks: Track[] }>("playlist_tracks", { uri });
+export const library = () => invoke<Playlist[]>("library");
+
+export const recentlyPlayed = () => invoke<Track[]>("recently_played");
+
+export const dailyMixes = () => invoke<Playlist[]>("daily_mixes");
 
 export function toAppError(e: unknown): AppError {
 	if (typeof e === "object" && e !== null && "kind" in e && "message" in e) return e as AppError;

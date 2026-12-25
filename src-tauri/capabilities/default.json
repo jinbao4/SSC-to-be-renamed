@@ -17,7 +17,11 @@
       "allow-play-uri",
       "allow-resolve-media",
       "allow-get-lyrics",
-      "allow-search"
+      "allow-search",
+      "allow-daily-mixes",
+      "allow-recently-played",
+      "allow-playlist-tracks",
+      "allow-library"
     ]
   },
   {

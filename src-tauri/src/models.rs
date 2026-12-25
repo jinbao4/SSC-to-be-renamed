@@ -16,6 +16,15 @@ pub struct Track {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Playlist {
+    pub uri: String,
+    pub name: String,
+    pub description: String,
+    pub image: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NowPlaying {
     pub track: Track,
     pub playing: bool,
