@@ -6,6 +6,9 @@ export const signIn = () => invoke<void>("sign_in");
 
 export const signOut = () => invoke<void>("sign_out");
 
+// Boolean only: whether SSC holds a usable Spotify identity. No token crosses.
+export const authStatus = () => invoke<boolean>("auth_status");
+
 export const nowPlaying = () => invoke<NowPlaying | null>("now_playing");
 
 export const resolveMedia = (uri: string) =>

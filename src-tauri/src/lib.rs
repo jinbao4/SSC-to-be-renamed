@@ -20,6 +20,7 @@ pub fn run() {
             commands::auth::spotify_identity,
             commands::auth::spotify_playback_update,
             commands::auth::now_playing,
+            commands::auth::auth_status,
             media::resolve_media,
             media::fairplay_certificate,
             media::fairplay_license,
