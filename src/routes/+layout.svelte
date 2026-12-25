@@ -9,6 +9,8 @@
 	import PlayerBar from "$lib/components/PlayerBar.svelte";
 	import Sidebar from "$lib/components/Sidebar.svelte";
 	import Stars from "$lib/components/Stars.svelte";
+	import Ambience from "$lib/components/Ambience.svelte";
+	import { page } from "$app/state";
 	import TopBar from "$lib/components/TopBar.svelte";
 	import { Toaster } from "$lib/components/ui/sonner";
 	import * as Tooltip from "$lib/components/ui/tooltip";
@@ -94,8 +96,10 @@
 			<main
 				bind:this={main}
 				data-part="page"
-				class="bg-background @container relative min-w-0 flex-1 overflow-y-auto rounded-(--panel-radius) p-6 [view-transition-name:page]"
+				class="bg-background @container relative isolate min-w-0 flex-1 overflow-y-auto rounded-(--panel-radius) p-6 [view-transition-name:page]"
 			>
+				<!-- The lyrics page has its own, behind all of it. -->
+				{#if page.url.pathname !== "/lyrics"}<Ambience shape="top" />{/if}
 				{@render children()}
 			</main>
 			{#if ui.nowPlayingOpen}

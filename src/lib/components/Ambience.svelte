@@ -3,21 +3,30 @@
 	import { fade } from "svelte/transition";
 	import { player } from "$lib/player.svelte";
 	import { preferences } from "$lib/preferences.svelte";
+	import { recents } from "$lib/recents.svelte";
 
-	/** `soft` is a fainter version, for the player bar. */
-	let { soft = false }: { soft?: boolean } = $props();
+	/** `bar` is a fainter version for the player bar, and `top` fades out down the top of a page. */
+	let { shape = "full" }: { shape?: "full" | "bar" | "top" } = $props();
 
-	// A glow from the song's cover, behind whatever contains this. Only while it plays.
-	const src = $derived(
-		preferences.values.ambience && player.now?.playing ? player.now.track.artwork : null,
-	);
+	const shapes = {
+		full: "inset-0 opacity-(--ambience-opacity)",
+		bar: "inset-0 opacity-[calc(var(--ambience-opacity)*0.4)]",
+		top: "inset-x-0 top-0 h-96 opacity-[calc(var(--ambience-opacity)*0.5)] [mask-image:linear-gradient(black,transparent)]",
+	};
+
+	// A glow from the song's cover, behind whatever contains this.
+	// With no song open, it comes from the last thing played.
+	const cover = $derived.by(() => {
+		if (player.now) return player.now.track.artwork;
+		const last = recents.entries[0];
+		return last && ("image" in last ? last.image : last.artwork);
+	});
+	const src = $derived(preferences.values.ambience ? cover : null);
 </script>
 
 <div
 	aria-hidden="true"
-	class="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit] {soft
-		? 'opacity-[calc(var(--ambience-opacity)*0.4)]'
-		: 'opacity-(--ambience-opacity)'}"
+	class="pointer-events-none absolute -z-10 overflow-hidden rounded-[inherit] {shapes[shape]}"
 >
 	{#key src}
 		{#if src}

@@ -94,7 +94,7 @@
 				<Button variant="secondary" href="/themes">Browse</Button>
 			</SettingRow>
 			<SettingRow setting={{ choice: "effect", label: "Animated effects", detail: "Stars behind the window, or the cover as a spinning record. The Starry Night and Turntable themes turn these on." }} />
-			<SettingRow setting={{ preference: "ambience", label: "Colour ambience", detail: "Glow the player with the cover’s colours while a song plays." }} />
+			<SettingRow setting={{ preference: "ambience", label: "Colour ambience", detail: "Glow the player and the top of each page with the cover’s colours." }} />
 		</section>
 		<h2 class="mt-7 mb-3 text-lg font-semibold">Playback</h2>
 		<section class={card}>
