@@ -4,6 +4,7 @@
 	import { ChevronLeft, ChevronRight, House, LogIn, LogOut, Search, X } from "@lucide/svelte";
 	import { errorText, signIn, signOut } from "$lib/api";
 	import IconButton from "$lib/components/IconButton.svelte";
+	import ThemeMenu from "$lib/components/ThemeMenu.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { player } from "$lib/player.svelte";
 	import { ui } from "$lib/ui.svelte";
@@ -71,6 +72,7 @@
 	</div>
 
 	<div class="flex items-center justify-end gap-2">
+		<ThemeMenu />
 		{#if player.signedIn}
 			<span class="flex items-center gap-2 text-sm font-medium whitespace-nowrap">
 				<span class="bg-primary size-2 rounded-full" aria-hidden="true"></span>Signed in

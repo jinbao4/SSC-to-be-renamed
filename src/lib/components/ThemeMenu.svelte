@@ -1,0 +1,77 @@
+<script lang="ts">
+	import { FileUp, Palette, Trash2 } from "@lucide/svelte";
+	import { errorText } from "$lib/api";
+	import IconButton from "$lib/components/IconButton.svelte";
+	import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+	import { player } from "$lib/player.svelte";
+	import type { Theme } from "$lib/theme";
+	import { builtIn, themes } from "$lib/themes.svelte";
+
+	let input = $state<HTMLInputElement>();
+	const removable = $derived(themes.imported.some((t) => t.name === themes.current));
+
+	async function importFile() {
+		const file = input?.files?.[0];
+		if (!file) return;
+		player.error = null;
+		try {
+			themes.import(await file.text());
+		} catch (error) {
+			player.error = errorText(error);
+		}
+		// Lets the same file be picked again after editing it.
+		if (input) input.value = "";
+	}
+</script>
+
+{#snippet item(theme: Theme)}
+	<DropdownMenu.RadioItem value={theme.name} class="gap-2.5 py-1.5">
+		<!-- SSC's own colours live in app.css, so its swatch repeats them. -->
+		<span
+			class="border-foreground/20 grid size-5 shrink-0 place-items-center rounded-full border"
+			style:background={theme.colors.main ?? "#121212"}
+			aria-hidden="true"
+		>
+			<span
+				class="size-2 rounded-full"
+				style:background={theme.colors.button ?? theme.colors.accent ?? theme.colors.text ?? "#1ed760"}
+			></span>
+		</span>
+		<span class="truncate">{theme.name}</span>
+	</DropdownMenu.RadioItem>
+{/snippet}
+
+<input bind:this={input} type="file" accept=".ini" class="hidden" aria-label="Theme file" onchange={importFile} />
+
+<DropdownMenu.Root>
+	<DropdownMenu.Trigger>
+		{#snippet child({ props })}
+			<IconButton label="Theme" {...props}><Palette /></IconButton>
+		{/snippet}
+	</DropdownMenu.Trigger>
+	<DropdownMenu.Content align="end" class="w-60 outline-none">
+		<DropdownMenu.RadioGroup value={themes.current} onValueChange={(name) => themes.select(name)}>
+			<DropdownMenu.Label>Themes</DropdownMenu.Label>
+			{#each builtIn as theme (theme.name)}{@render item(theme)}{/each}
+			{#if themes.imported.length}
+				<DropdownMenu.Separator />
+				<DropdownMenu.Label>Imported</DropdownMenu.Label>
+				{#each themes.imported as theme (theme.name)}{@render item(theme)}{/each}
+			{/if}
+		</DropdownMenu.RadioGroup>
+		<DropdownMenu.Separator />
+		<DropdownMenu.Item class="py-1.5" onSelect={() => input?.click()}>
+			<FileUp />Import color.ini…
+		</DropdownMenu.Item>
+		{#if removable}
+			<DropdownMenu.Item class="py-1.5" onSelect={() => themes.remove(themes.current)}>
+				<Trash2 /><span class="truncate">Remove {themes.current}</span>
+			</DropdownMenu.Item>
+		{/if}
+		{#if themes.imported.length > 1}
+			<DropdownMenu.Item class="py-1.5" onSelect={() => themes.remove()}>
+				<Trash2 />Remove all imported
+			</DropdownMenu.Item>
+		{/if}
+	</DropdownMenu.Content>
+</DropdownMenu.Root>
