@@ -29,18 +29,28 @@ pub const CAPTURE_SCRIPT: &str = r#"
   if (window.__sscCaptureInstalled) return;
   window.__sscCaptureInstalled = true;
 
-  const invoke = (name, args) =>
-    window.__TAURI_INTERNALS__?.invoke(name, args).catch((error) =>
-      console.error("SSC auth:", error)
-    );
-
   const sendIdentity = (value) => {
-    if (!value || !value.accessToken) return;
-    invoke("spotify_identity", {
+    if (!value || !value.accessToken) return Promise.resolve(false);
+    const pending = window.__TAURI_INTERNALS__?.invoke("spotify_identity", {
       accessToken: value.accessToken,
       clientToken: value.clientToken || "",
       expiresAtMs: value.accessTokenExpirationTimestampMs || Date.now() + 1800000,
       anonymous: Boolean(value.isAnonymous),
+    });
+    if (!pending || typeof pending.then !== "function") {
+      console.error("SSC auth: identity could not be sent to SSC");
+      return Promise.resolve(false);
+    }
+    return pending.then(() => {
+      if (value.isAnonymous) {
+        delete window.__sscLastIdentity;
+      } else {
+        window.__sscLastIdentity = value;
+      }
+      return true;
+    }).catch((error) => {
+      console.error("SSC auth: identity was not saved by SSC", error);
+      return false;
     });
   };
 
@@ -58,6 +68,19 @@ pub const CAPTURE_SCRIPT: &str = r#"
     return null;
   };
 
+  const findValue = (value, names) => {
+    if (!value || typeof value !== "object") return null;
+    for (const name of names) {
+      if (value[name] !== undefined && value[name] !== null) return value[name];
+    }
+    for (const [key, nested] of Object.entries(value)) {
+      if (key === "granted_token") continue;
+      const candidate = findValue(nested, names);
+      if (candidate !== null) return candidate;
+    }
+    return null;
+  };
+
   const consume = (text) => {
     try {
       const body = JSON.parse(text);
@@ -71,18 +94,32 @@ pub const CAPTURE_SCRIPT: &str = r#"
         null;
 
       if (token) {
-        window.__sscLastIdentity = {
+        const expirationMs = Number(
+          findValue(body, ["accessTokenExpirationTimestampMs"])
+        );
+        const expiration = Number(findValue(body, ["expiration"]));
+        const expiresIn = Number(findValue(body, ["expiresIn", "expires_in"]));
+        let expiresAt = Date.now() + 1800000;
+        if (expirationMs > 0) {
+          expiresAt = expirationMs;
+        } else if (expiration > 0) {
+          expiresAt = expiration < 1000000000000 ? expiration * 1000 : expiration;
+        } else if (expiresIn > 0) {
+          expiresAt = Date.now() + expiresIn * 1000;
+        }
+        sendIdentity({
           accessToken: token,
-          clientToken: body.clientToken || window.__sscClientToken || "",
-          accessTokenExpirationTimestampMs:
-            body.accessTokenExpirationTimestampMs || Date.now() + 1800000,
-          isAnonymous: Boolean(body.isAnonymous),
-        };
-        sendIdentity(window.__sscLastIdentity);
+          clientToken: findValue(body, ["clientToken", "client_token"]) ||
+            window.__sscClientToken || "",
+          accessTokenExpirationTimestampMs: expiresAt,
+          isAnonymous: Boolean(findValue(body, ["isAnonymous", "is_anonymous"])),
+        });
       } else if (body && typeof body === "object") {
         if (window.__sscLastIdentity && window.__sscClientToken) {
-          window.__sscLastIdentity.clientToken = window.__sscClientToken;
-          sendIdentity(window.__sscLastIdentity);
+          sendIdentity({
+            ...window.__sscLastIdentity,
+            clientToken: window.__sscClientToken,
+          });
         }
         window.__sscLastTokenResponseKeys = Object.keys(body);
         console.debug(
