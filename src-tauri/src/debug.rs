@@ -97,6 +97,7 @@ const PROBE: &str = r#"
     gotAccessToken: !!window.__sscLastIdentity,
     gotClientToken: !!window.__sscClientToken,
     tokenResponseKeys: window.__sscLastTokenResponseKeys ?? [],
+    playbackTrackFound: !!window.__sscPlaybackTrackFound,
     accountMenu: has("user-widget-link"),
     playerBar: has("now-playing-widget") || has("control-button-playpause"),
     drm: debug?.drm ?? null,
@@ -130,6 +131,7 @@ struct Page {
     got_access_token: bool,
     got_client_token: bool,
     token_response_keys: Vec<String>,
+    playback_track_found: bool,
     account_menu: bool,
     player_bar: bool,
     /// `None` until the page has answered.
