@@ -1,15 +1,12 @@
 <div align="center">
 
-<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&height=190&color=0:0b3d24,100:1ed760&text=Meet%20SSC&fontColor=ffffff&fontSize=58&fontAlignY=36&desc=to%20be%20renamed&descSize=18&descAlignY=58&animation=fadeIn" alt="Meet SSC (to be renamed)">
+<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&height=150&color=0:0b3d24,100:1ed760&text=Meet%20SSC&fontColor=ffffff&fontSize=48&fontAlignY=36&desc=to%20be%20renamed&descSize=18&descAlignY=58" alt="Meet SSC (to be renamed)">
 
-<img src="https://readme-typing-svg.demolab.com/?font=JetBrains+Mono&size=20&duration=2600&pause=900&color=1ED760&center=true&vCenter=true&width=560&height=40&lines=A+standalone+Spotify+client;Built+with+Rust%2C+Tauri+and+Svelte;Synced+lyrics;100%2B+Spicetify+themes" alt="A standalone Spotify client built with Rust, Tauri and Svelte">
+A standalone Spotify client built with Rust and Tauri and Svelte.
 
-![Status](https://img.shields.io/badge/status-in%20progress-1ed760?style=for-the-badge&labelColor=121212)
-![macOS 14+](https://img.shields.io/badge/macOS-14%2B-1ed760?style=for-the-badge&logo=apple&logoColor=white&labelColor=121212)
-![Last commit](https://img.shields.io/github/last-commit/jinbao4/SSC-to-be-renamed/macos?style=for-the-badge&color=1ed760&labelColor=121212)
-![Stars](https://img.shields.io/github/stars/jinbao4/SSC-to-be-renamed?style=for-the-badge&color=1ed760&labelColor=121212)
-
-<img src="https://skillicons.dev/icons?i=rust,tauri,svelte,ts,tailwind,bun" alt="Rust, Tauri, Svelte, TypeScript, Tailwind CSS and Bun">
+![Status](https://img.shields.io/badge/status-in%20progress-1ed760?style=flat-square&labelColor=121212)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-1ed760?style=flat-square&logo=apple&logoColor=white&labelColor=121212)
+![Last commit](https://img.shields.io/github/last-commit/jinbao4/SSC-to-be-renamed/macos?style=flat-square&color=1ed760&labelColor=121212)
 
 </div>
 
@@ -18,13 +15,11 @@
 
 ## What works
 
-| | |
-| --- | --- |
-| 🎧 **Playback** | Plays Spotify songs on macOS |
-| 📚 **Your music** | Playlists and Daily Mixes and search |
-| 🎤 **Lyrics** | Synced lyrics that you can click to jump around the song |
-| 🎨 **Themes** | 100+ Spicetify themes with a starry sky and a spinning record |
-| 🌈 **Colours** | A glow that matches the album cover |
+- Plays Spotify songs on macOS
+- Playlists and Daily Mixes and search
+- Synced lyrics that you can click to jump around the song
+- 100+ Spicetify themes
+- A glow that matches the album cover
 
 ## Hopes and dreams
 
