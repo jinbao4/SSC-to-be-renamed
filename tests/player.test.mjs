@@ -351,22 +351,47 @@ test("going back to a song that played doesn't load it again", () =>
 		expect(first.audio.paused).toBe(true);
 	}));
 
-test("only the last three songs stay loaded", () =>
+test("songs stay loaded all session, up to a limit", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
-		await player.playList("mix", ["A", "B", "C", "D", "E"].map((uri) => ({ uri })));
+		await player.playList("mix", Array.from({ length: 17 }, (_, i) => ({ uri: `S${i}` })));
 		const songs = [await listenTo(counts, session)];
 		let closed = 0;
 		songs[0].session.close = () => closed++;
-		for (let i = 0; i < 4; i++) {
+		for (let i = 0; i < 16; i++) {
 			await player.step(1);
 			songs.push(await listenTo(counts, session));
 		}
 		expect(closed).toBe(1);
-		expect(attempts()).toBe(5);
-		await player.jumpTo(1);
-		expect(attempts()).toBe(5);
+		expect(attempts()).toBe(17);
+		for (const at of [1, 9, 4, 16]) await player.jumpTo(at);
+		expect(attempts()).toBe(17);
 		await player.jumpTo(0);
-		expect(attempts()).toBe(6);
+		expect(attempts()).toBe(18);
+	}));
+
+test("a kept song that has gone stale loads again where it was", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
+		const first = await listenTo(counts, session);
+		await player.step(1);
+		await listenTo(counts, session);
+		await player.step(-1);
+		expect(attempts()).toBe(2);
+		first.audio.currentTime = 30;
+		first.audio.dispatchEvent(new Event("timeupdate"));
+		first.audio.error = { code: 2 };
+		first.audio.dispatchEvent(new Event("error"));
+		await Bun.sleep(0);
+		expect(attempts()).toBe(3);
+		expect(player.error).toBeNull();
+		expect(player.now.track.uri).toBe("A");
+		expect(player.positionMs).toBe(30_000);
+		// Only once. A song that fails again says so.
+		first.audio.error = { code: 2 };
+		first.audio.dispatchEvent(new Event("error"));
+		await Bun.sleep(0);
+		expect(attempts()).toBe(3);
+		expect(player.error).toContain("media error 2");
 	}));
 
 test("a loaded song still plays during a 429 wait", () =>

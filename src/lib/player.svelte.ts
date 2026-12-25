@@ -61,10 +61,10 @@ function savedVolume() {
 // don't ask for one.
 const QUICK_SKIP_MS = 1000;
 const SKIP_PAUSE_MS = 500;
-// Songs that have played stay loaded for a while, so going back to one is
-// instant and doesn't use another license.
-const KEEP_SONGS = 3;
-const KEEP_MS = 15 * 60_000;
+// Songs that have played stay loaded until SSC closes, so going back to one is
+// quick and doesn't use another license. They're only ever in memory. The limit
+// stops a long session from filling it, and drops the oldest first.
+const KEEP_SONGS = 15;
 
 interface KeptSong {
 	uri: string;
@@ -72,7 +72,6 @@ interface KeptSong {
 	sessions: Set<WebKitMediaSession>;
 	assets: Set<string>;
 	source: number;
-	until: number;
 }
 
 class Player {
@@ -249,7 +248,7 @@ class Player {
 		this.#rememberLimit(error);
 		this.#waiting = this.#pausedByUser || this.#automaticAttempts >= 3 ? "paused" : "auto";
 		const message = this.autoResume ? "Playback will resume automatically." : "Press Play after the wait.";
-		this.#fail(`${errorText(error)} ${message}`);
+		this.#fail(`${errorText(error)} ${message}`, true);
 	}
 
 	#seekOnMetadata = () => {
@@ -332,7 +331,7 @@ class Player {
 	}
 
 	#isKept(uri: string) {
-		return this.#kept.some((song) => song.uri === uri && song.until > performance.now() && !song.audio.error);
+		return this.#kept.some((song) => song.uri === uri && !song.audio.error);
 	}
 
 	#unload(song: KeptSong) {
@@ -355,13 +354,13 @@ class Player {
 			audio.pause();
 			this.#kept.push({
 				uri: this.#track!.uri, audio, sessions: this.#sessions, assets: this.#sessionAssets,
-				source: this.#source, until: performance.now() + KEEP_MS,
+				source: this.#source,
 			});
 			this.#sessions = new Set();
 			this.#sessionAssets = new Set();
 		}
 		this.#resetSessions();
-		const spare = this.#kept.filter((song) => song !== back && song.uri !== uri && song.until > performance.now());
+		const spare = this.#kept.filter((song) => song !== back && song.uri !== uri && !song.audio.error);
 		const keep = spare.slice(-KEEP_SONGS);
 		for (const song of this.#kept) if (song !== back && !keep.includes(song)) this.#unload(song);
 		this.#kept = keep;
@@ -871,10 +870,18 @@ class Player {
 		this.#sessionAssets.clear();
 	}
 
-	#fail(message: string) {
+	#fail(message: string, refused = false) {
 		if (this.#failed) return;
 		this.#failed = true;
 		if (this.#track) this.#prepared.delete(this.#track.uri);
+		// A song kept from earlier can go stale. Load it again where it was, once,
+		// unless Spotify is refusing songs or the user has paused it.
+		if (this.#returned && !refused && !this.#pausedByUser) {
+			this.#returned = false;
+			this.#parked = true;
+			void this.#playCurrent();
+			return;
+		}
 		this.error = message;
 		this.#stopFade();
 		this.#audio?.pause();
