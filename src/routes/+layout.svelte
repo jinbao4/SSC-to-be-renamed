@@ -81,13 +81,13 @@
 </script>
 
 <Tooltip.Provider delayDuration={400}>
-	<div class="bg-sidebar text-foreground flex h-screen flex-col">
+	<div class="bg-sidebar text-foreground fixed inset-0 flex flex-col overflow-hidden">
 		<TopBar />
 		<div class="relative flex min-h-0 flex-1 px-2">
 			<Sidebar />
 			<main
 				bind:this={main}
-				class="bg-background @container min-w-0 flex-1 overflow-y-auto rounded-xl p-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [view-transition-name:page]"
+				class="bg-background @container relative min-w-0 flex-1 overflow-y-auto rounded-xl p-6 [view-transition-name:page]"
 			>
 				{@render children()}
 			</main>

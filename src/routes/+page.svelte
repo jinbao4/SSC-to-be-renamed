@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ChevronRight } from "@lucide/svelte";
 	import Artwork from "$lib/components/Artwork.svelte";
 	import PlaylistCard from "$lib/components/PlaylistCard.svelte";
 	import TrackCard from "$lib/components/TrackCard.svelte";
@@ -21,19 +22,21 @@
 	const recent = $derived(
 		spotifyData.recentlyPlayed.length ? spotifyData.recentlyPlayed : recents.items,
 	);
-	const grid = "grid grid-cols-2 @lg:grid-cols-3 @3xl:grid-cols-6";
+	// One line of songs: only as many as fit. Each is at least 8.5rem wide, 0.25rem apart.
+	let width = $state(0);
+	const fits = $derived(Math.max(1, Math.floor((width + 4) / 140)));
 </script>
 
 <h1 class="text-3xl font-bold tracking-tight">{greeting}</h1>
 
 {#if spotifyData.library.length}
-	<div class="mt-6 grid grid-cols-2 gap-2 @3xl:grid-cols-4">
-		{#each spotifyData.library.slice(0, 8) as playlist (playlist.uri)}
+	<div class="-mx-2 mt-5 grid grid-cols-2 gap-1 @xl:grid-cols-3">
+		{#each spotifyData.library.slice(0, 6) as playlist (playlist.uri)}
 			<a
 				href={`/playlist?uri=${encodeURIComponent(playlist.uri)}`}
-				class="bg-accent hover:bg-muted focus-visible:ring-ring/50 flex min-w-0 items-center gap-3 overflow-hidden rounded-lg pr-3 transition-colors duration-200 outline-none focus-visible:ring-3"
+				class="hover:bg-accent focus-visible:ring-ring/50 flex min-w-0 items-center gap-3 rounded-lg p-2 transition-colors duration-200 outline-none focus-visible:ring-3"
 			>
-				<Artwork src={playlist.image} class="size-14 rounded-none" />
+				<Artwork src={playlist.image} class="size-12 rounded-lg" />
 				<span class="truncate text-sm font-medium">{playlist.name}</span>
 			</a>
 		{/each}
@@ -50,7 +53,7 @@
 {#if preferences.values.showMixes && (spotifyData.dailyMixes.length || spotifyData.loading)}
 	<section class="mt-10">
 		<h2 class="mb-4 text-xl font-semibold tracking-tight">Made for you</h2>
-		<div class="{grid} gap-4">
+		<div class="grid grid-cols-3 gap-4 @2xl:grid-cols-6">
 			{#each spotifyData.dailyMixes as playlist (playlist.uri)}
 				<PlaylistCard {playlist} />
 			{:else}
@@ -61,14 +64,20 @@
 {/if}
 
 <section class="mt-10">
-	<h2 class="mb-4 text-xl font-semibold tracking-tight">Recently played</h2>
 	{#if recent.length}
-		<div class="{grid} -mx-3 gap-1">
-			{#each recent as track (track.uri)}
+		<h2 class="mb-1 text-xl font-semibold tracking-tight">
+			<a href="/recent" class="group focus-visible:ring-ring/50 inline-flex items-center gap-1 rounded-md outline-none focus-visible:ring-3">
+				Recently played
+				<ChevronRight class="text-muted-foreground group-hover:text-foreground size-5 transition duration-200 group-hover:translate-x-0.5" />
+			</a>
+		</h2>
+		<div bind:clientWidth={width} class="-mx-3 grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-1">
+			{#each recent.slice(0, fits) as track (track.uri)}
 				<TrackCard {track} />
 			{/each}
 		</div>
 	{:else}
+		<h2 class="mb-4 text-xl font-semibold tracking-tight">Recently played</h2>
 		<p class="text-muted-foreground text-sm">
 			{#if player.signedIn}
 				Search for a song and play it. It’ll show up here.

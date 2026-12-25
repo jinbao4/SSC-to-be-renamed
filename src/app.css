@@ -150,20 +150,24 @@
 		@apply border-border outline-ring/50;
 	}
 	body {
-		@apply bg-background text-foreground;
+		@apply bg-sidebar text-foreground;
 	}
 	html {
 		@apply font-sans;
 	}
+	/* The window itself never moves; only the lists inside it scroll. */
+	html,
+	body {
+		@apply h-full overflow-hidden overscroll-none;
+	}
 }
 
-::-webkit-scrollbar {
-	width: 10px;
+/* No scroll bars anywhere. Everything still scrolls. */
+* {
+	scrollbar-width: none;
 }
-::-webkit-scrollbar-thumb {
-	border: 3px solid transparent;
-	border-radius: 999px;
-	background: color-mix(in oklab, var(--foreground) 25%, transparent) content-box;
+::-webkit-scrollbar {
+	display: none;
 }
 
 /* Only the page area cross-fades on navigation; the shell stays still. */
