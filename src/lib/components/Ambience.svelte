@@ -11,8 +11,18 @@
 	const shapes = {
 		full: "inset-0 opacity-(--ambience-opacity)",
 		bar: "inset-0 opacity-[calc(var(--ambience-opacity)*0.4)]",
-		top: "inset-x-0 top-0 h-96 opacity-[calc(var(--ambience-opacity)*0.5)] [mask-image:linear-gradient(black,transparent)]",
+		top: "inset-x-0 top-0 h-[34rem] opacity-[calc(var(--ambience-opacity)*0.5)] [mask-image:linear-gradient(#000,#000b_20%,#0007_40%,#0004_58%,#0002_74%,#00000009_88%,#0000)]",
 	};
+
+	// Soft blobs that drift like wax in a lava lamp. Each takes its colour from one
+	// part of the cover. Rising and swaying take different times, so the path wanders
+	// and doesn't visibly repeat. Times are in seconds.
+	const blobs = [
+		{ spot: "0% 0%", left: "20%", rise: 46, sway: 64, start: 5 },
+		{ spot: "100% 0%", left: "80%", rise: 58, sway: 51, start: 31 },
+		{ spot: "0% 100%", left: "65%", rise: 53, sway: 76, start: 58 },
+		{ spot: "100% 100%", left: "35%", rise: 69, sway: 55, start: 80 },
+	];
 
 	// A glow from the song's cover, behind whatever contains this.
 	// With no song open, it comes from the last thing played.
@@ -26,17 +36,76 @@
 
 <div
 	aria-hidden="true"
-	class="pointer-events-none absolute -z-10 overflow-hidden rounded-[inherit] {shapes[shape]}"
+	class="lamp pointer-events-none absolute -z-10 overflow-hidden rounded-[inherit] {shapes[shape]}"
 >
 	{#key src}
 		{#if src}
-			<img
-				{src}
-				alt=""
-				class="absolute inset-0 size-full scale-150 transform-gpu object-cover opacity-0 blur-3xl brightness-(--ambience-brightness) saturate-200 transition-opacity duration-1000 data-loaded:opacity-100"
-				onload={(e) => e.currentTarget.setAttribute("data-loaded", "")}
+			<div
+				class="absolute inset-0 opacity-0 transition-opacity duration-1000 data-loaded:opacity-100"
 				out:fade|global={{ duration: prefersReducedMotion.current ? 0 : 1000 }}
-			/>
+			>
+				<img
+					{src}
+					alt=""
+					class="absolute inset-0 size-full scale-150 transform-gpu object-cover blur-3xl brightness-(--ambience-brightness) saturate-200"
+					onload={(e) => e.currentTarget.parentElement?.setAttribute("data-loaded", "")}
+				/>
+				{#each blobs as blob (blob.spot)}
+					<div class="rise absolute inset-0" style:--time="{blob.rise}s" style:--start="-{blob.start}s">
+						<div class="sway absolute inset-0" style:--time="{blob.sway}s" style:--start="-{blob.start}s">
+							<div
+								class="blob absolute top-1/2 aspect-square -translate-1/2 blur-2xl brightness-(--ambience-brightness) saturate-200"
+								style:left={blob.left}
+								style:background-image="url({JSON.stringify(src)})"
+								style:background-position={blob.spot}
+							></div>
+						</div>
+					</div>
+				{/each}
+			</div>
 		{/if}
 	{/key}
 </div>
+
+<style>
+	.lamp {
+		container-type: size;
+	}
+
+	.blob {
+		width: clamp(18rem, 60cqw, 30rem);
+		background-size: 300%;
+		mask-image: radial-gradient(closest-side, black 35%, transparent);
+	}
+
+	/* Only whole layers move, so the blur is drawn once and the motion stays cheap. */
+	@media (prefers-reduced-motion: no-preference) {
+		.rise,
+		.sway {
+			animation: rise var(--time) cubic-bezier(0.37, 0, 0.63, 1) var(--start) infinite alternate;
+			will-change: transform;
+		}
+
+		.sway {
+			animation-name: sway;
+		}
+	}
+
+	@keyframes rise {
+		from {
+			transform: translateY(48%) scale(0.85);
+		}
+		to {
+			transform: translateY(-48%) scale(1.15);
+		}
+	}
+
+	@keyframes sway {
+		from {
+			transform: translateX(-28%);
+		}
+		to {
+			transform: translateX(28%);
+		}
+	}
+</style>
