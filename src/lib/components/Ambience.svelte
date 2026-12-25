@@ -5,12 +5,12 @@
 	import { preferences } from "$lib/preferences.svelte";
 	import { recents } from "$lib/recents.svelte";
 
-	/** `bar` is a fainter version for the player bar, and `top` fades out down the top of a page. */
+	/** `bar` is a fainter version that fades in down the player bar, and `top` fades out down the top of a page. */
 	let { shape = "full" }: { shape?: "full" | "bar" | "top" } = $props();
 
 	const shapes = {
 		full: "inset-0 opacity-(--ambience-opacity)",
-		bar: "inset-0 opacity-[calc(var(--ambience-opacity)*0.4)]",
+		bar: "inset-0 opacity-[calc(var(--ambience-opacity)*0.4)] [mask-image:linear-gradient(#0000,#0003_25%,#0009_55%,#000)]",
 		top: "inset-x-0 top-0 h-[34rem] opacity-[calc(var(--ambience-opacity)*0.5)] [mask-image:linear-gradient(#000,#000b_20%,#0007_40%,#0004_58%,#0002_74%,#00000009_88%,#0000)]",
 	};
 

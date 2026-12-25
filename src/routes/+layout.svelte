@@ -105,7 +105,7 @@
 	<div data-shell data-stars={effects.stars || undefined} class="bg-sidebar text-foreground fixed inset-0 isolate flex flex-col overflow-hidden">
 		{#if effects.stars}<Stars />{/if}
 		<TopBar />
-		<div class="relative flex min-h-0 flex-1 px-(--gap)">
+		<div class="relative flex min-h-0 flex-1 px-(--gap) pb-(--gap)">
 			<Sidebar />
 			<main
 				bind:this={main}
