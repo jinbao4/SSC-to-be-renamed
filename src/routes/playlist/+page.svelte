@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import { page } from "$app/state";
 	import { Clock3, Pause, Play, Volume2 } from "@lucide/svelte";
 	import { prepareTrack } from "$lib/actions";
@@ -96,7 +97,7 @@
 					<li>
 						<button class="group flex w-full items-center gap-3 hover:bg-accent focus-visible:ring-ring/50 rounded-lg p-2 text-left text-sm transition-colors duration-200 outline-none focus-visible:ring-3"
 							aria-current={selectedIndex === i ? "true" : undefined}
-							aria-label={`${selectedIndex === i && playing ? "Pause" : "Play"} ${track.title} by ${track.artist}`}
+							aria-label={`${selectedIndex === i && playing ? "Pause" : "Play"} ${track.title} by ${track.artist}${track.explicit ? ", explicit" : ""}`}
 							{@attach prepareTrack(selectedIndex === i ? undefined : track)}
 							onclick={() => select(i)}>
 							<span class="text-muted-foreground grid w-6 place-items-center tabular-nums group-hover:hidden">
@@ -108,7 +109,7 @@
 							<Artwork src={track.artwork} class="size-10" />
 							<span class="min-w-0 flex-1">
 								<span class="block truncate font-medium {selectedIndex === i ? 'text-primary' : ''}">{track.title}</span>
-								<span class="text-muted-foreground block truncate">{track.artist}</span>
+								<span class="text-muted-foreground block truncate">{#if track.explicit}<ExplicitBadge />{/if}{track.artist}</span>
 							</span>
 							<span class="text-muted-foreground hidden w-1/3 truncate @xl:block">{track.album}</span>
 							<span class="text-muted-foreground w-10 text-right tabular-nums">{formatTime(track.durationMs)}</span>

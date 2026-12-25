@@ -137,10 +137,24 @@ fn parse_search_tracks(response: &serde_json::Value) -> Result<Vec<Track>> {
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| Error::Other("Spotify returned an unexpected search response".into()))?;
 
-    let tracks: Vec<_> = items
+    let mut tracks: Vec<_> = items
         .iter()
         .filter_map(|item| parse_track(&item["item"]["data"]))
         .collect();
+    // Rank versions of the same song within their existing search slots.
+    // Never substitute IDs in playlists or change the order of unrelated songs.
+    for i in 0..tracks.len() {
+        if tracks[i].explicit || tracks[i].artist.is_empty() {
+            continue;
+        }
+        if let Some(j) = (i + 1..tracks.len()).find(|&j| {
+            tracks[j].explicit
+                && tracks[j].title.eq_ignore_ascii_case(&tracks[i].title)
+                && tracks[j].artist.eq_ignore_ascii_case(&tracks[i].artist)
+        }) {
+            tracks.swap(i, j);
+        }
+    }
     Ok(tracks)
 }
 
@@ -188,12 +202,40 @@ pub(crate) fn parse_track(data: &serde_json::Value) -> Option<Track> {
         album: album.to_string(),
         duration_ms,
         artwork,
+        explicit: data
+            .pointer("/contentRating/label")
+            .and_then(|v| v.as_str())
+            .is_some_and(|label| label.eq_ignore_ascii_case("EXPLICIT"))
+            || data["explicit"].as_bool() == Some(true),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_versions_and_prefers_explicit_only_for_the_same_song_in_search() {
+        let item = |id: &str, artist: &str, label: &str| {
+            serde_json::json!({"item":{"data":{
+                "uri":format!("spotify:track:{id}"), "name":"Song",
+                "artists":{"items":[{"profile":{"name":artist}}]},
+                "contentRating":{"label":label}
+            }}})
+        };
+        let clean = item("clean", "Singer", "NONE");
+        let other = item("other", "Another", "EXPLICIT");
+        let explicit = item("explicit", "Singer", "EXPLICIT");
+        assert!(!parse_track(&clean["item"]["data"]).unwrap().explicit);
+        let response = serde_json::json!({"data":{"searchV2":{"tracksV2":{
+            "items":[clean,other,explicit]
+        }}}});
+        let result = parse_search_tracks(&response).unwrap();
+        assert_eq!(result[0].uri, "spotify:track:explicit");
+        assert!(result[0].explicit);
+        assert_eq!(result[1].uri, "spotify:track:other");
+        assert_eq!(result[2].uri, "spotify:track:clean");
+    }
 
     #[test]
     fn maps_track_results_and_skips_episodes_and_missing_titles() {

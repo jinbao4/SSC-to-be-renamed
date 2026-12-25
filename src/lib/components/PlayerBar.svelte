@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import {
@@ -54,7 +55,7 @@
 			<Artwork src={now.track.artwork} class="size-14" />
 			<div class="min-w-0">
 				<p class="truncate text-sm font-medium">{now.track.title}</p>
-				<p class="text-muted-foreground truncate text-xs">{now.track.artist}</p>
+				<p class="text-muted-foreground truncate text-xs">{#if now.track.explicit}<ExplicitBadge />{/if}{now.track.artist}</p>
 			</div>
 		{/if}
 	</div>

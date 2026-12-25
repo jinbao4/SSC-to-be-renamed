@@ -6,6 +6,7 @@ export interface Track {
 	album: string;
 	durationMs: number;
 	artwork: string | null;
+	explicit?: boolean;
 }
 
 export interface Playlist {

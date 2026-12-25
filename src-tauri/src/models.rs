@@ -12,6 +12,8 @@ pub struct Track {
     pub album: String,
     pub duration_ms: u64,
     pub artwork: Option<String>,
+    #[serde(default)]
+    pub explicit: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

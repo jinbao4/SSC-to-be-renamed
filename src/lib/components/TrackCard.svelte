@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import { Play } from "@lucide/svelte";
 	import { playTrack, prepareTrack } from "$lib/actions";
 	import Artwork from "$lib/components/Artwork.svelte";
@@ -25,6 +26,6 @@
 	</span>
 	<span class="block w-full min-w-0">
 		<span class="block truncate text-sm font-medium {active ? 'text-primary' : ''}">{track.title}</span>
-		<span class="text-muted-foreground mt-0.5 block truncate text-xs">{track.artist}</span>
+		<span class="text-muted-foreground mt-0.5 block truncate text-xs">{#if track.explicit}<ExplicitBadge />{/if}{track.artist}</span>
 	</span>
 </button>

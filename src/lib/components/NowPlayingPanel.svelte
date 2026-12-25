@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import { goto } from "$app/navigation";
 	import { untrack } from "svelte";
 	import { X } from "@lucide/svelte";
@@ -53,7 +54,7 @@
 
 			<div class="mt-4">
 				<p class="text-xl font-semibold tracking-tight">{track.title}</p>
-				<p class="text-muted-foreground">{track.artist}</p>
+				<p class="text-muted-foreground">{#if track.explicit}<ExplicitBadge />{/if}{track.artist}</p>
 				<button
 					class="text-muted-foreground hover:text-foreground mt-2 text-xs font-medium hover:underline"
 					onclick={() => {

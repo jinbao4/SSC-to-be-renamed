@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import { errorText, search } from "$lib/api";
 	import { playTrack, prepareTrack } from "$lib/actions";
 	import Artwork from "$lib/components/Artwork.svelte";
@@ -87,7 +88,7 @@
 						<span class="block truncate font-medium {player.now?.track.uri === track.uri ? 'text-primary' : ''}">
 							{track.title}
 						</span>
-						<span class="text-muted-foreground block truncate">{track.artist}{track.album ? ` · ${track.album}` : ""}</span>
+						<span class="text-muted-foreground block truncate">{#if track.explicit}<ExplicitBadge />{/if}{track.artist}{track.album ? ` · ${track.album}` : ""}</span>
 					</span>
 					<span class="text-muted-foreground tabular-nums">{formatTime(track.durationMs)}</span>
 				</button>
