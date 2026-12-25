@@ -14,23 +14,32 @@
 </div>
 
 > [!IMPORTANT]
-> SSC is unofficial and has no connection to Spotify. It uses the private endpoints behind Spotify's web player, which likely goes against their Terms of Service. It can break at any time, and your account could be restricted. Use it at your own risk.
+> SSC is unofficial and has no connection to Spotify. It uses the private endpoints behind Spotify's web player. That likely goes against their Terms of Service. It can break at any time and your account could be restricted. Use it at your own risk.
 
 ## What works
 
 | | |
 | --- | --- |
-| 🎧 **Playback** | Plays Spotify songs on macOS. Starting lots of songs quickly can make Spotify limit you for a while. |
-| 📚 **Your music** | Your playlists, Daily Mixes, search and recently played. |
-| 🎤 **Lyrics** | Synced lyrics from LRCLIB. Click a line to jump to it. |
-| 🎨 **Themes** | 100+ Spicetify themes, plus a starry sky and a spinning record. |
-| 🌈 **Colours** | A glow that matches the album cover. |
+| 🎧 **Playback** | Plays Spotify songs on macOS |
+| 📚 **Your music** | Playlists and Daily Mixes and search |
+| 🎤 **Lyrics** | Synced lyrics that you can click to jump around the song |
+| 🎨 **Themes** | 100+ Spicetify themes with a starry sky and a spinning record |
+| 🌈 **Colours** | A glow that matches the album cover |
 
-**On the way:** artist and album pages, a queue, Liked Songs and Windows.
+## Hopes and dreams
+
+- [ ] A real name
+- [ ] Artist and album pages
+- [ ] A queue
+- [ ] Liked Songs
+- [ ] Podcasts
+- [ ] Picking which device plays
+- [ ] A Windows version that plays music
+- [ ] A download so you don't have to build it yourself
 
 ## Run it
 
-You need a Mac with macOS 14 or newer, [Bun](https://bun.sh) and [Rust](https://rustup.rs).
+You need a Mac with macOS 14 or newer. You also need [Bun](https://bun.sh) and [Rust](https://rustup.rs).
 
 ```sh
 git clone -b macos https://github.com/jinbao4/SSC-to-be-renamed.git
@@ -42,10 +51,51 @@ bun run tauri dev
 | Branch | What it's for |
 | --- | --- |
 | `macos` | The Mac app |
-| `main` | The Windows version. It's early, and Spotify songs don't play there yet. |
+| `main` | The Windows version. It's early and Spotify songs don't play there yet. |
 
-Want to work on it? See [CONTRIBUTING.md](CONTRIBUTING.md).
+## Q&A
+
+<details>
+<summary>Do I need Spotify Premium?</summary>
+
+No. SSC is being built and tested on a free account.
+</details>
+
+<details>
+<summary>Can my account get banned?</summary>
+
+It could be restricted. Spotify doesn't allow unofficial clients.
+</details>
+
+<details>
+<summary>Does SSC see my password?</summary>
+
+No. You sign in on Spotify's own page inside the app.
+</details>
+
+<details>
+<summary>Why did my song stop with a 429?</summary>
+
+Spotify limits how often songs can start. Wait for the time SSC shows and try again.
+</details>
+
+<details>
+<summary>Is it a Spicetify theme?</summary>
+
+No. It's a separate app that borrows Spicetify's theme colours.
+</details>
+
+<details>
+<summary>Why is it called SSC?</summary>
+
+It's a placeholder until it gets a real name.
+</details>
+
+## Helping out
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 
-Theme colours come from [spicetify-themes](https://github.com/spicetify/spicetify-themes) (MIT), and lyrics from [LRCLIB](https://lrclib.net).
+- Theme colours from [spicetify-themes](https://github.com/spicetify/spicetify-themes) (MIT)
+- Lyrics from [LRCLIB](https://lrclib.net)
