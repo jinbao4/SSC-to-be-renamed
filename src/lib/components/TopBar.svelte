@@ -32,9 +32,9 @@
 	<div class="flex items-center gap-1">
 		<span class="text-primary mr-3 text-xl font-bold tracking-tight">SSC</span>
 		<IconButton
-			label={preferences.values.showLibrary ? "Hide library" : "Show library"}
-			aria-expanded={preferences.values.showLibrary}
-			onclick={() => preferences.toggle("showLibrary")}
+			label={preferences.values.slimLibrary ? "Expand library" : "Shrink library"}
+			aria-expanded={!preferences.values.slimLibrary}
+			onclick={() => preferences.toggle("slimLibrary")}
 		>
 			<PanelLeft />
 		</IconButton>

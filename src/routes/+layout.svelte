@@ -84,10 +84,7 @@
 	<div class="bg-sidebar text-foreground flex h-screen flex-col">
 		<TopBar />
 		<div class="relative flex min-h-0 flex-1 px-2">
-			<!-- Margins, not a gap, so the space closes smoothly along with the panel. -->
-			{#if preferences.values.showLibrary}
-				<div class="mr-2 flex min-h-0 shrink-0" transition:slide={{ axis: "x", duration }}><Sidebar /></div>
-			{/if}
+			<Sidebar />
 			<main
 				bind:this={main}
 				class="bg-background @container min-w-0 flex-1 overflow-y-auto rounded-xl p-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [view-transition-name:page]"
