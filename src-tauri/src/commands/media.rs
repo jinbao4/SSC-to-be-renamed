@@ -55,7 +55,7 @@ pub async fn resolve_media(
         .header("Referer", "https://open.spotify.com/")
         .send()
         .await?;
-    state.playback_limit.observe(Stage::Media, &response)?;
+    let response = state.playback_limit.observe(Stage::Media, response).await?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         state.reject(&identity)?;
         return Err(Error::InvalidInput(
@@ -83,7 +83,10 @@ pub async fn resolve_media(
         .header("Referer", "https://open.spotify.com/")
         .send()
         .await?;
-    state.playback_limit.observe(Stage::Manifest, &response)?;
+    let response = state
+        .playback_limit
+        .observe(Stage::Manifest, response)
+        .await?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         state.reject(&identity)?;
         return Err(Error::InvalidInput(
@@ -126,9 +129,10 @@ pub async fn fairplay_certificate(
         .header("Referer", "https://open.spotify.com/")
         .send()
         .await?;
-    state
+    let response = state
         .playback_limit
-        .observe(Stage::Certificate, &response)?;
+        .observe(Stage::Certificate, response)
+        .await?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         state.reject(&identity)?;
         return Err(Error::InvalidInput(
@@ -175,7 +179,10 @@ pub async fn fairplay_license(
         .inspect_err(|_| {
             crate::debug::log("FairPlay license request failed before HTTP response")
         })?;
-    state.playback_limit.observe(Stage::License, &response)?;
+    let response = state
+        .playback_limit
+        .observe(Stage::License, response)
+        .await?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         state.reject(&identity)?;
         return Err(Error::InvalidInput(
