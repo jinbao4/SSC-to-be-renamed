@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-play-uri"
+description = "Enables the play_uri command without any pre-configured scope."
+commands.allow = ["play_uri"]
+
+[[permission]]
+identifier = "deny-play-uri"
+description = "Denies the play_uri command without any pre-configured scope."
+commands.deny = ["play_uri"]

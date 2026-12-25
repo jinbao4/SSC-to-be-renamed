@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "What the main window may call",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-now-playing",
+    "allow-player-control",
+    "allow-play-uri",
+    "allow-get-lyrics",
+    "allow-search"
+  ]
+}
