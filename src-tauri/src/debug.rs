@@ -94,6 +94,7 @@ const PROBE: &str = r#"
     tokenRequests: debug?.tokenRequests ?? 0,
     gotAccessToken: !!window.__sscLastIdentity,
     gotClientToken: !!window.__sscClientToken,
+    tokenResponseKeys: window.__sscLastTokenResponseKeys ?? [],
     accountMenu: has("user-widget-link"),
     playerBar: has("now-playing-widget") || has("control-button-playpause"),
     drm: debug?.drm ?? null,
@@ -124,6 +125,7 @@ struct Page {
     /// Did the capture script parse an access token out of a reply?
     got_access_token: bool,
     got_client_token: bool,
+    token_response_keys: Vec<String>,
     account_menu: bool,
     player_bar: bool,
     /// `None` until the page has answered.

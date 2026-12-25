@@ -44,6 +44,20 @@ pub const CAPTURE_SCRIPT: &str = r#"
     });
   };
 
+  const findToken = (value, names) => {
+    if (!value || typeof value !== "object") return null;
+    for (const name of names) {
+      const candidate = value[name];
+      if (typeof candidate === "string" && candidate.length > 0) return candidate;
+    }
+    for (const [key, nested] of Object.entries(value)) {
+      if (key === "granted_token" || key === "clientToken" || key === "client_token") continue;
+      const candidate = findToken(nested, names);
+      if (candidate) return candidate;
+    }
+    return null;
+  };
+
   const consume = (text) => {
     try {
       const body = JSON.parse(text);
@@ -52,9 +66,8 @@ pub const CAPTURE_SCRIPT: &str = r#"
       }
 
       const token =
-        body.accessToken ||
-        body.access_token ||
-        body.data?.accessToken ||
+        findToken(body, ["accessToken", "access_token"]) ||
+        findToken(body, ["token"]) ||
         null;
 
       if (token) {
@@ -66,9 +79,16 @@ pub const CAPTURE_SCRIPT: &str = r#"
           isAnonymous: Boolean(body.isAnonymous),
         };
         sendIdentity(window.__sscLastIdentity);
-      } else if (window.__sscLastIdentity && window.__sscClientToken) {
-        window.__sscLastIdentity.clientToken = window.__sscClientToken;
-        sendIdentity(window.__sscLastIdentity);
+      } else if (body && typeof body === "object") {
+        if (window.__sscLastIdentity && window.__sscClientToken) {
+          window.__sscLastIdentity.clientToken = window.__sscClientToken;
+          sendIdentity(window.__sscLastIdentity);
+        }
+        window.__sscLastTokenResponseKeys = Object.keys(body);
+        console.debug(
+          "SSC auth: JSON response without an access token; top-level keys:",
+          window.__sscLastTokenResponseKeys
+        );
       }
     } catch (_) {}
   };
