@@ -42,14 +42,6 @@ impl AppState {
         Ok(identity)
     }
 
-    pub fn web_player(&self) -> Result<WebviewWindow> {
-        self.web_player
-            .lock()
-            .map_err(|_| Error::Other("Spotify player state is unavailable".into()))?
-            .clone()
-            .ok_or(Error::InvalidInput("open the Spotify player first"))
-    }
-
     pub fn now_playing(&self) -> Result<Option<NowPlaying>> {
         self.now_playing
             .lock()
