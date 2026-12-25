@@ -1,0 +1,253 @@
+/*
+ * Spicetify's themes are more than colours. These are SSC's own versions of how each one
+ * looks, set by `data-theme` on <html> (see themes.svelte.ts).
+ */
+:root {
+	/* The space between the library, page and now-playing panel, and their corners. */
+	--gap: 0.5rem;
+	--panel-radius: calc(var(--radius) * 1.4);
+	--line: color-mix(in oklab, var(--foreground) 10%, transparent);
+	/* The accent colour, kept light or dark enough to read as a heading. */
+	--heading: color-mix(in oklab, var(--primary), var(--foreground) 40%);
+}
+
+/* One flat window: the panels meet, with a thin line between them. */
+[data-theme]:is(
+		[data-theme='Blossom'],
+		[data-theme='Burnt Sienna'],
+		[data-theme='Dreary'],
+		[data-theme='Flow'],
+		[data-theme='Matte'],
+		[data-theme='Nightlight'],
+		[data-theme='Onepunch'],
+		[data-theme='Shark Blue'],
+		[data-theme='Sleek'],
+		[data-theme='Ziro']
+	) {
+	--gap: 0rem;
+	--panel-radius: 0rem;
+
+	[data-part='library'] {
+		background: var(--sidebar);
+		border-right: 1px solid var(--line);
+	}
+	[data-part='now-playing'] {
+		border-left: 1px solid var(--line);
+	}
+	[data-shell] > footer {
+		border-top: 1px solid var(--line);
+	}
+}
+
+/* Blossom: soft covers, and light falling from the top of the page. */
+html[data-theme='Blossom'] {
+	[data-part='page'] {
+		background: linear-gradient(color-mix(in oklab, var(--primary) 16%, var(--background)), var(--background) 22rem) fixed;
+	}
+	[data-part='page'] .aspect-square:not(.rounded-none) {
+		border-radius: 9%;
+	}
+}
+
+/* Burnt Sienna: compact, with a strip of the accent colour down the edge. */
+html[data-theme='Burnt Sienna'] {
+	--radius: 0.3rem;
+	[data-part='page'] {
+		border-right: 4px solid var(--primary);
+	}
+}
+
+/* Dreary: outlines instead of filled cards. */
+html[data-theme='Dreary'] {
+	--line: color-mix(in oklab, var(--primary) 55%, transparent);
+	[data-card] {
+		background: transparent;
+		box-shadow: inset 0 0 0 1px var(--line);
+	}
+	[data-card]:hover {
+		box-shadow: inset 0 0 0 2px var(--primary);
+	}
+	:is(h1, h2) {
+		color: var(--heading);
+	}
+}
+
+/* Dribbblish: the page and player are one screen inside a coloured frame. */
+html[data-theme='Dribbblish'] {
+	--panel-radius: 10px;
+	[data-shell] {
+		background: var(--primary);
+	}
+	/* On the frame, everything takes the colour that reads best over it. */
+	[data-part='library'],
+	[data-shell] > header {
+		--foreground: var(--primary-foreground);
+		--muted-foreground: var(--primary-foreground);
+		--secondary: color-mix(in oklab, var(--primary-foreground) 16%, transparent);
+		--accent: var(--secondary);
+		--muted: var(--secondary);
+		--accent-foreground: var(--primary-foreground);
+		background: transparent;
+		color: var(--primary-foreground);
+	}
+	[data-shell] > header > div:first-child > span,
+	[data-part='library'] .text-primary {
+		color: inherit;
+	}
+	[data-part='page'],
+	[data-part='now-playing'] {
+		border-end-start-radius: 0;
+		border-end-end-radius: 0;
+	}
+	[data-shell] > footer {
+		margin: 0 var(--gap) var(--gap);
+		border-radius: 0 0 10px 10px;
+	}
+}
+
+/* Flow: everything sits on one long, soft gradient. */
+html[data-theme='Flow'] {
+	--radius: 0.625rem;
+	[data-shell] {
+		background: linear-gradient(120deg, var(--sidebar), var(--background) 45%, color-mix(in oklab, var(--sidebar) 60%, var(--background)));
+	}
+	[data-part],
+	[data-shell] > footer {
+		background: transparent;
+	}
+	[data-card] {
+		background: linear-gradient(90deg, color-mix(in oklab, var(--foreground) 14%, transparent), color-mix(in oklab, var(--foreground) 4%, transparent));
+	}
+}
+
+/* Matte: small corners and thicker lines. */
+html[data-theme='Matte'] {
+	--radius: 0.375rem;
+	[data-part='library'],
+	[data-part='now-playing'],
+	[data-shell] > footer {
+		border-width: 0;
+	}
+	[data-part='library'] {
+		border-right-width: 2px;
+	}
+	[data-part='now-playing'] {
+		border-left-width: 2px;
+	}
+	[data-shell] > footer {
+		border-top-width: 2px;
+	}
+	[data-part='library'] [aria-current='page'] {
+		background: var(--primary);
+		color: var(--primary-foreground);
+	}
+	[data-part='library'] [aria-current='page'] * {
+		color: inherit;
+	}
+}
+
+/* Nightlight: a purple glow over the page and a dotted edge on the library. */
+html[data-theme='Nightlight'] {
+	[data-part='page'] {
+		background: linear-gradient(160deg, color-mix(in oklab, var(--primary) 38%, var(--background)), var(--background) 65%);
+	}
+	[data-part='library'] {
+		border-right: 2px dotted var(--primary);
+	}
+}
+
+/* Onepunch: the open playlist is a solid bar, and the player has a rounded top. */
+html[data-theme='Onepunch'] {
+	--radius: 0.625rem;
+	[data-part='library'] [aria-current='page'] {
+		background: var(--primary);
+		color: var(--primary-foreground);
+		border-radius: 0;
+	}
+	[data-part='library'] [aria-current='page'] * {
+		color: inherit;
+	}
+	[data-shell] > footer {
+		border-radius: 15px 15px 0 0;
+	}
+	h2 {
+		color: var(--heading);
+	}
+}
+
+/* Shark Blue: small corners and a bright line under the top bar. */
+html[data-theme='Shark Blue'] {
+	--radius: 0.4rem;
+	[data-shell] > header {
+		border-bottom: 2px solid var(--primary);
+	}
+}
+
+/* Sleek: small capitals for headings and slim cards. */
+html[data-theme='Sleek'] {
+	--radius: 0.5rem;
+	h2 {
+		font-size: 0.8rem;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+	[data-card] {
+		background: transparent;
+		box-shadow: inset 0 0 0 1px var(--line);
+	}
+}
+
+/* Starry Night: the sky shows through every panel. The stars are in Stars.svelte. */
+[data-stars] :is([data-part], [data-shell] > footer),
+[data-stars] > footer {
+	background-color: color-mix(in oklab, var(--background) 62%, transparent);
+}
+
+/* Text: a terminal. One size of type, no corners, and a line around everything. */
+html[data-theme='Text'] {
+	--font-sans: 'JetBrains Mono Variable', monospace;
+	--radius: 0rem;
+	font-family: 'JetBrains Mono Variable', monospace;
+
+	*:not([aria-label='Lyrics'], [aria-label='Lyrics'] *) {
+		font-size: 13px;
+		font-weight: 400;
+		letter-spacing: normal;
+	}
+	h1,
+	h2 {
+		color: var(--heading);
+	}
+	:is(h1, h2):not(.sr-only)::before {
+		content: '> ';
+	}
+	[data-part],
+	[data-card],
+	[data-slot='button'],
+	[data-shell] form[role='search'] {
+		border: 1px solid var(--line);
+		background: var(--background);
+	}
+	[data-part]:hover,
+	[data-card]:hover,
+	[data-slot='button']:hover,
+	[data-shell] form[role='search']:focus-within {
+		border-color: var(--primary);
+	}
+}
+
+/* Ziro: very large titles over cards with a soft edge. */
+html[data-theme='Ziro'] {
+	--radius: 0.625rem;
+	h1 {
+		font-size: 3.5rem;
+		font-weight: 800;
+		letter-spacing: -0.045em;
+		line-height: 1.05;
+		color: var(--heading);
+	}
+	[data-card] {
+		background: var(--card);
+		box-shadow: 0 0 0 1px var(--line);
+	}
+}

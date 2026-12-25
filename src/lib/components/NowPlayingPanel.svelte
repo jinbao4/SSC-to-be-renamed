@@ -4,7 +4,7 @@
 	import { page } from "$app/state";
 	import { X } from "@lucide/svelte";
 	import Ambience from "$lib/components/Ambience.svelte";
-	import Artwork from "$lib/components/Artwork.svelte";
+	import Cover from "$lib/components/Cover.svelte";
 	import Lyrics from "$lib/components/Lyrics.svelte";
 	import IconButton from "$lib/components/IconButton.svelte";
 	import { player } from "$lib/player.svelte";
@@ -17,7 +17,7 @@
 	);
 </script>
 
-<aside class="bg-background [--muted-foreground:color-mix(in_oklab,var(--foreground)_80%,transparent)] relative isolate flex w-80 shrink-0 flex-col overflow-hidden rounded-xl">
+<aside data-part="now-playing" class="bg-background [--muted-foreground:color-mix(in_oklab,var(--foreground)_80%,transparent)] relative isolate flex w-80 shrink-0 flex-col overflow-hidden rounded-(--panel-radius)">
 	<Ambience />
 	<div class="flex h-14 shrink-0 items-center justify-between pr-2 pl-4">
 		<p class="truncate text-sm font-semibold">{playlist?.name ?? "Now playing"}</p>
@@ -26,7 +26,7 @@
 
 	<div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
 		{#if track}
-			<Artwork src={track.artwork} class="w-full rounded-lg" />
+			<Cover src={track.artwork} class="rounded-lg" />
 
 			<div class="mt-4">
 				<p class="text-xl font-semibold tracking-tight">{track.title}</p>
@@ -34,7 +34,7 @@
 			</div>
 
 			{#if page.url.pathname !== "/lyrics"}
-				<div class="bg-foreground/5 mt-5 rounded-lg p-4">
+				<div data-card class="bg-foreground/5 mt-5 rounded-lg p-4">
 					<p class="mb-3 text-sm font-semibold">Lyrics</p>
 					<Lyrics class="max-h-72 text-xl" />
 				</div>

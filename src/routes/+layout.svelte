@@ -8,11 +8,13 @@
 	import NowPlayingPanel from "$lib/components/NowPlayingPanel.svelte";
 	import PlayerBar from "$lib/components/PlayerBar.svelte";
 	import Sidebar from "$lib/components/Sidebar.svelte";
+	import Stars from "$lib/components/Stars.svelte";
 	import TopBar from "$lib/components/TopBar.svelte";
 	import { Toaster } from "$lib/components/ui/sonner";
 	import * as Tooltip from "$lib/components/ui/tooltip";
 	import { errorText } from "$lib/api";
 	import { watchWindow } from "$lib/desktop";
+	import { effects } from "$lib/effects.svelte";
 	import { bindMediaKeys } from "$lib/mediaKeys";
 	import { preferences } from "$lib/preferences.svelte";
 	import { player } from "$lib/player.svelte";
@@ -84,20 +86,22 @@
 </script>
 
 <Tooltip.Provider delayDuration={400}>
-	<div class="bg-sidebar text-foreground fixed inset-0 flex flex-col overflow-hidden">
+	<div data-shell data-stars={effects.stars || undefined} class="bg-sidebar text-foreground fixed inset-0 isolate flex flex-col overflow-hidden">
+		{#if effects.stars}<Stars />{/if}
 		<TopBar />
-		<div class="relative flex min-h-0 flex-1 px-2">
+		<div class="relative flex min-h-0 flex-1 px-(--gap)">
 			<Sidebar />
 			<main
 				bind:this={main}
-				class="bg-background @container relative min-w-0 flex-1 overflow-y-auto rounded-xl p-6 [view-transition-name:page]"
+				data-part="page"
+				class="bg-background @container relative min-w-0 flex-1 overflow-y-auto rounded-(--panel-radius) p-6 [view-transition-name:page]"
 			>
 				{@render children()}
 			</main>
 			{#if ui.nowPlayingOpen}
 				<!-- Floats over the page in a small window instead of squeezing it. -->
 				<div
-					class="ml-2 flex min-h-0 shrink-0 rounded-xl max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-2 max-[900px]:z-10 max-[900px]:shadow-2xl"
+					class="ml-(--gap) flex min-h-0 shrink-0 rounded-(--panel-radius) max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-2 max-[900px]:z-10 max-[900px]:shadow-2xl"
 					transition:slide={{ axis: "x", duration }}
 				>
 					<NowPlayingPanel />

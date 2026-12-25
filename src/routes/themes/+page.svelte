@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, Search } from "@lucide/svelte";
+	import { Check, Search, Sparkles } from "@lucide/svelte";
 	import { Input } from "$lib/components/ui/input";
 	import { themeVars, type Theme } from "$lib/theme";
 	import { builtIn, spicetify, themes } from "$lib/themes.svelte";
@@ -50,7 +50,7 @@
 <div class="flex flex-wrap items-end justify-between gap-4">
 	<div>
 		<h1 class="text-3xl font-bold tracking-tight">Themes</h1>
-		<p class="text-muted-foreground mt-1 text-sm">Colours from Spicetify’s community themes. Click one to use it.</p>
+		<p class="text-muted-foreground mt-1 text-sm">Spicetify’s community themes, with their colours and their look. Click one to use it.</p>
 	</div>
 	<label class="relative w-full max-w-64">
 		<Search class="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
@@ -60,7 +60,12 @@
 
 {#each sections as section (section.title)}
 	<section class="mt-8" aria-label={section.title}>
-		<h2 class="mb-3 text-lg font-semibold">{section.title}</h2>
+		<h2 class="mb-3 flex items-center gap-2 text-lg font-semibold">
+			{section.title}
+			{#if section.title === "Starry Night" || section.title === "Turntable"}
+				<span class="bg-primary/15 text-primary flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium"><Sparkles class="size-3" />Animated</span>
+			{/if}
+		</h2>
 		<div class="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-4">
 			{#each section.items as theme (theme.name)}
 				<button

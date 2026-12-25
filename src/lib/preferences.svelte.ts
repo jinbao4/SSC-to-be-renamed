@@ -24,6 +24,7 @@ export const choices = {
 	level: ["Normal", "Quiet", "Loud"],
 	startup: ["No", "Minimized", "Yes"],
 	equalizer: ["Off", "Bass boost", "Vocals", "Treble boost"],
+	effect: ["Match theme", "Off", "Starry sky", "Turntable", "Both"],
 } as const;
 
 /** Percent. The normal size is a little under 100 so more fits in the window. */
@@ -35,7 +36,7 @@ type Values = typeof defaults & { zoom: number } & { [K in Choice]: (typeof choi
 export type Quality = Values["quality"];
 
 function load() {
-	const values: Values = { ...defaults, zoom: zoom.normal, quality: "Automatic", level: "Normal", startup: "No", equalizer: "Off" };
+	const values: Values = { ...defaults, zoom: zoom.normal, quality: "Automatic", level: "Normal", startup: "No", equalizer: "Off", effect: "Match theme" };
 	try {
 		const stored = JSON.parse(localStorage.getItem(key) ?? "{}");
 		for (const name of Object.keys(defaults) as Preference[]) {

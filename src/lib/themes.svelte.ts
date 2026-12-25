@@ -108,7 +108,10 @@ class Themes {
 		const theme = [...builtIn, ...spicetify, ...this.imported].find((t) => t.name === name) ?? DEFAULT;
 		this.current = theme.name;
 
-		const { style } = document.documentElement;
+		// Spicetify themes also change the layout: see themes.css.
+		const { style, dataset } = document.documentElement;
+		if (spicetify.includes(theme)) dataset.theme = theme.name.split(" / ")[0];
+		else delete dataset.theme;
 		for (const key of this.#applied) style.removeProperty(key);
 		const vars = themeVars(theme.colors);
 		for (const key in vars) style.setProperty(key, vars[key]);
