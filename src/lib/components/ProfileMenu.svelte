@@ -18,14 +18,11 @@
 </script>
 
 <Menu.Root>
-	<Menu.Trigger aria-label="Profile and settings" title="Profile and settings"
-		class="focus-visible:ring-ring/50 relative rounded-lg outline-none transition duration-200 hover:brightness-125 focus-visible:ring-3 active:scale-95">
+	<Menu.Trigger aria-label="Profile and settings" title={spotifyData.profile?.name ?? "Profile and settings"}
+		class="hover:ring-foreground/20 aria-expanded:ring-foreground/30 focus-visible:ring-ring/50 rounded-lg ring-2 ring-transparent outline-none transition duration-200 active:scale-95">
 		<ProfileAvatar />
-		{#if player.signedIn}
-			<span class="bg-primary border-sidebar absolute -right-1 -bottom-1 size-3 rounded-full border-2"></span>
-		{/if}
 	</Menu.Trigger>
-	<Menu.Content align="end" sideOffset={8} class="w-60 rounded-xl p-1.5 shadow-xl">
+	<Menu.Content align="end" sideOffset={8} class="w-56 rounded-xl p-1.5 shadow-xl">
 		<div class="flex items-center gap-3 p-2">
 			<ProfileAvatar />
 			<div class="min-w-0">
@@ -34,11 +31,11 @@
 			</div>
 		</div>
 		<Menu.Separator />
-		<Menu.Item class="gap-3 p-2.5" onSelect={() => void goto("/settings")}><Music2 />Spotify settings</Menu.Item>
-		<Menu.Item class="gap-3 p-2.5" onSelect={() => void goto("/settings?tab=ssc")}><Settings2 />SSC settings</Menu.Item>
+		<Menu.Item class="[&_svg]:text-muted-foreground gap-3 p-2" onSelect={() => void goto("/settings")}><Music2 />Spotify settings</Menu.Item>
+		<Menu.Item class="[&_svg]:text-muted-foreground gap-3 p-2" onSelect={() => void goto("/settings?tab=ssc")}><Settings2 />SSC settings</Menu.Item>
 		{#if player.signedIn}
 			<Menu.Separator />
-			<Menu.Item class="gap-3 p-2.5" onSelect={() => void logout()}><LogOut />Sign out</Menu.Item>
+			<Menu.Item class="[&_svg]:text-muted-foreground gap-3 p-2" onSelect={() => void logout()}><LogOut />Sign out</Menu.Item>
 		{/if}
 	</Menu.Content>
 </Menu.Root>
