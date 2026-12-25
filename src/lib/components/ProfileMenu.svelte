@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { LogOut, Music2, Settings2 } from "@lucide/svelte";
+	import { LogOut, Settings2 } from "@lucide/svelte";
 	import { errorText, signOut } from "$lib/api";
 	import ProfileAvatar from "$lib/components/ProfileAvatar.svelte";
+	import SpotifyIcon from "$lib/components/SpotifyIcon.svelte";
 	import * as Menu from "$lib/components/ui/dropdown-menu";
 	import { player } from "$lib/player.svelte";
 	import { spotifyData } from "$lib/spotifyData.svelte";
@@ -31,7 +32,7 @@
 			</div>
 		</div>
 		<Menu.Separator />
-		<Menu.Item class="[&_svg]:text-muted-foreground gap-3 p-2" onSelect={() => void goto("/settings")}><Music2 />Spotify settings</Menu.Item>
+		<Menu.Item class="[&_svg]:text-muted-foreground gap-3 p-2" onSelect={() => void goto("/settings")}><SpotifyIcon />Spotify settings</Menu.Item>
 		<Menu.Item class="[&_svg]:text-muted-foreground gap-3 p-2" onSelect={() => void goto("/settings?tab=ssc")}><Settings2 />SSC settings</Menu.Item>
 		{#if player.signedIn}
 			<Menu.Separator />

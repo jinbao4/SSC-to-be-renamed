@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { ArrowUpRight, Minus, Plus, RefreshCw, Music2, Settings2 } from "@lucide/svelte";
+	import { ArrowUpRight, Minus, Plus, RefreshCw, Settings2 } from "@lucide/svelte";
 	import { openSpotifyAccount, signIn, errorText } from "$lib/api";
 	import ProfileAvatar from "$lib/components/ProfileAvatar.svelte";
 	import SettingRow from "$lib/components/SettingRow.svelte";
+	import SpotifyIcon from "$lib/components/SpotifyIcon.svelte";
 	import ThemeMenu from "$lib/components/ThemeMenu.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { player } from "$lib/player.svelte";
@@ -30,7 +31,7 @@
 <div class="mx-auto max-w-2xl pb-6">
 	<h1 class="text-3xl font-bold tracking-tight">Settings</h1>
 	<nav aria-label="Settings" class="mt-5 flex gap-1">
-		<a class={tab} href="/settings" aria-current={!local ? "page" : undefined}><Music2 class="size-4" />Spotify</a>
+		<a class={tab} href="/settings" aria-current={!local ? "page" : undefined}><SpotifyIcon class="size-4" />Spotify</a>
 		<a class={tab} href="/settings?tab=ssc" aria-current={local ? "page" : undefined}><Settings2 class="size-4" />SSC</a>
 	</nav>
 
