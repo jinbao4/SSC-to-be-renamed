@@ -48,6 +48,14 @@ bun run tauri dev
 | `macos` | The Mac app |
 | `main` | The Windows version. It's early and Spotify songs don't play there yet. |
 
+## Made with AI
+
+A lot of SSC is written with AI. That goes for the code and the design and this README.
+
+We fully accept that and we're not hiding it. The ideas and the decisions are ours. AI helps us build them faster.
+
+It also gets things wrong sometimes. If something looks off then open an issue. Pull requests made with AI are welcome too. Just test them first.
+
 ## Q&A
 
 <details>
