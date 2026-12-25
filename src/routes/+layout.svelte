@@ -66,6 +66,9 @@
 		};
 	});
 
+	// These pages already glow with the colours of what they show.
+	const ownColours = ["/lyrics", "/playlist", "/artist", "/album"];
+
 	// Cross-fade between pages where the webview supports it.
 	onNavigate((navigation) => {
 		if (!document.startViewTransition || prefersReducedMotion.current) return;
@@ -98,8 +101,7 @@
 				data-part="page"
 				class="bg-background @container relative isolate min-w-0 flex-1 overflow-y-auto rounded-(--panel-radius) p-6 [view-transition-name:page]"
 			>
-				<!-- The lyrics page has its own, behind all of it. -->
-				{#if page.url.pathname !== "/lyrics"}<Ambience shape="top" />{/if}
+				{#if !ownColours.includes(page.url.pathname)}<Ambience shape="top" />{/if}
 				{@render children()}
 			</main>
 			{#if ui.nowPlayingOpen}
