@@ -2,7 +2,8 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import { ChevronLeft, ChevronRight, House, LogIn, PanelLeft, Search, X } from "@lucide/svelte";
-	import { errorText, signIn } from "$lib/api";
+	import { getCurrentWindow } from "@tauri-apps/api/window";
+	import { desktop, errorText, signIn } from "$lib/api";
 	import IconButton from "$lib/components/IconButton.svelte";
 	import ProfileMenu from "$lib/components/ProfileMenu.svelte";
 	import ThemeMenu from "$lib/components/ThemeMenu.svelte";
@@ -12,6 +13,18 @@
 	import { ui } from "$lib/ui.svelte";
 
 	let input = $state<HTMLInputElement>();
+
+	// On a Mac, the window's own buttons sit inside this bar, except in full screen.
+	const mac = desktop() && navigator.userAgent.includes("Mac");
+	let fullscreen = $state(false);
+	$effect(() => {
+		if (!mac) return;
+		const current = getCurrentWindow();
+		const check = () => void current.isFullscreen().then((value) => (fullscreen = value), () => {});
+		check();
+		const stop = current.onResized(check);
+		return () => void stop.then((unlisten) => unlisten(), () => {});
+	});
 
 	// Results update as you type; the search page reads the same query.
 	function openSearch() {
@@ -28,7 +41,12 @@
 	}
 </script>
 
-<header class="grid grid-cols-[minmax(max-content,1fr)_minmax(0,28rem)_minmax(max-content,1fr)] items-center gap-4 px-4 py-2.5">
+<!-- The window can be dragged by any empty part of the bar. The buttons keep their size when SSC is zoomed. -->
+<header
+	data-tauri-drag-region="deep"
+	style:padding-left={mac && !fullscreen ? `${9200 / preferences.values.zoom}px` : undefined}
+	class="grid grid-cols-[minmax(max-content,1fr)_minmax(0,28rem)_minmax(max-content,1fr)] items-center gap-4 px-4 py-2.5 select-none"
+>
 	<div class="flex items-center gap-1">
 		<span class="text-primary mr-3 text-xl font-bold tracking-tight">SSC</span>
 		<IconButton
@@ -53,6 +71,7 @@
 		</IconButton>
 		<form
 			role="search"
+			data-tauri-drag-region="false"
 			onsubmit={(event) => {
 				event.preventDefault();
 				openSearch();
