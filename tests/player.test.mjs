@@ -29,9 +29,15 @@ async function withPlayer(run) {
 			return session;
 		}
 	}
-	const previous = new Map(["window", "$state", "Audio", "HTMLMediaElement"].map(k => [k, globalThis[k]]));
+	const { setTimeout } = globalThis;
+	const previous = new Map(["setTimeout", "window", "$state", "Audio", "HTMLMediaElement"].map(k => [k, globalThis[k]]));
 	Object.assign(globalThis, {
 		$state: value => value,
+		// Skips wait half a second. Run that wait at once so the tests stay quick.
+		setTimeout: (done, ms, ...args) => {
+			if (ms === 500) counts.pauses = (counts.pauses ?? 0) + 1;
+			return setTimeout(done, ms === 500 ? 0 : ms, ...args);
+		},
 		Audio: AudioStub,
 		HTMLMediaElement: { HAVE_FUTURE_DATA: 3 },
 		window: {
@@ -48,7 +54,7 @@ async function withPlayer(run) {
 						case "resolve_media":
 							counts.qualities.push(args.quality);
 							attempts++;
-							if (args.uri === "limited") throw { kind: "playback_limited", message: 90 };
+							if (args.uri === "limited") throw { kind: "playback_limited", message: { seconds: 90, estimated: false } };
 							if (args.uri === "missing") throw { kind: "track_unavailable", message: "Unavailable" };
 							if (args.uri === "offline") throw { kind: "network", message: "Offline" };
 							return { playlistUrl: "mock.m3u8" };
@@ -114,7 +120,7 @@ test("a license 429 resumes once at the interrupted position and keeps the queue
 		ipc.invoke = async (command, args) => {
 			if (command !== "fairplay_license") return invoke(command, args);
 			licenses++;
-			throw { kind: "playback_limited", message: 60 };
+			throw { kind: "playback_limited", message: { seconds: 60, estimated: true } };
 		};
 		try {
 			Date.now = () => now;
@@ -287,6 +293,53 @@ test("consecutive 429s wait each time and stop after three automatic attempts", 
 			expect(audio.paused).toBe(true);
 		} finally { Date.now = original; }
 	}));
+
+test("skipping quickly loads only the song the user stops on", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await player.playList("mix", ["A", "B", "C", "D", "E"].map((uri) => ({ uri })));
+		expect(attempts()).toBe(1);
+		expect(counts.pauses).toBeUndefined();
+		const skips = [player.step(1), player.step(1), player.step(1)];
+		expect(player.now.track.uri).toBe("D");
+		expect(player.buffering).toBe(true);
+		expect(attempts()).toBe(1);
+		await Promise.all(skips);
+		expect(attempts()).toBe(2);
+		expect(player.index).toBe(3);
+		expect(audio.paused).toBe(false);
+	}));
+
+test("pausing straight after a skip never loads the song", () =>
+	withPlayer(async (player, audio, session, attempts) => {
+		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
+		const skip = player.step(1);
+		player.send({ action: "toggle" });
+		await skip;
+		expect(attempts()).toBe(1);
+		expect(player.now.track.uri).toBe("B");
+		expect(player.now.playing).toBe(false);
+		player.send({ action: "toggle" });
+		await Bun.sleep(0);
+		expect(attempts()).toBe(2);
+	}));
+
+test("a song ending moves on without the skip pause", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
+		audio.ended = true;
+		audio.dispatchEvent(new Event("ended"));
+		await Bun.sleep(0);
+		expect(player.index).toBe(1);
+		expect(attempts()).toBe(2);
+		expect(counts.pauses).toBeUndefined();
+	}));
+
+test("a 429 says when its wait is only an estimate", async () => {
+	const { errorText } = await import("../src/lib/api.ts");
+	const text = (estimated) => errorText({ kind: "playback_limited", message: { seconds: 900, estimated } });
+	expect(text(true)).toContain("estimate");
+	expect(text(false)).not.toContain("estimate");
+});
 
 test("signing out cancels a pending resume", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {

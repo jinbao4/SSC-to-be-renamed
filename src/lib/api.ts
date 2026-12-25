@@ -49,8 +49,13 @@ export function toAppError(e: unknown): AppError {
 export function errorText(e: unknown): string {
 	const { kind, message } = toAppError(e);
 	if (kind === "playback_limited") {
-		const retry = new Date(Date.now() + message * 1000);
-		const when = message >= 86400 ? retry.toLocaleString() : retry.toLocaleTimeString();
+		const { seconds, estimated } = message;
+		const retry = new Date(Date.now() + seconds * 1000);
+		if (estimated) {
+			const about = retry.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+			return `Too many songs were started, so Spotify is refusing new ones (429). It didn't say for how long. SSC's estimate is about ${about}.`;
+		}
+		const when = seconds >= 86400 ? retry.toLocaleString() : retry.toLocaleTimeString();
 		return `Spotify limited playback (429). SSC will accept another attempt at ${when}.`;
 	}
 	return kind === "not_implemented" ? `${message} isn't written yet` : message;

@@ -63,4 +63,4 @@ export interface Lyrics {
 export type AppError = {
 	kind: "not_implemented" | "invalid_input" | "track_unavailable" | "network" | "other";
 	message: string;
-} | { kind: "playback_limited"; message: number };
+} | { kind: "playback_limited"; message: { seconds: number; estimated: boolean } };

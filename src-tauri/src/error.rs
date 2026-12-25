@@ -11,7 +11,11 @@ pub enum Error {
     InvalidInput(&'static str),
     TrackUnavailable(&'static str),
     /// Seconds until SSC will accept another playback request.
-    PlaybackLimited(u64),
+    /// `estimated` is set when Spotify gave no wait and SSC chose one.
+    PlaybackLimited {
+        seconds: u64,
+        estimated: bool,
+    },
     Network(String),
     Other(String),
 }

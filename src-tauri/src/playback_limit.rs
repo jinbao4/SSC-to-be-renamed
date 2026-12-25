@@ -21,6 +21,8 @@ pub enum Stage {
 struct Wait {
     until_ms: u64,
     failures: u8,
+    #[serde(default)]
+    estimated: bool,
 }
 
 pub struct PlaybackLimit {
@@ -52,7 +54,10 @@ impl Wait {
         if remaining == 0 {
             Ok(())
         } else {
-            Err(Error::PlaybackLimited(remaining.div_ceil(1000)))
+            Err(Error::PlaybackLimited {
+                seconds: remaining.div_ceil(1000),
+                estimated: self.estimated,
+            })
         }
     }
 }
@@ -123,9 +128,15 @@ impl PlaybackLimit {
             wait.failures = wait.failures.saturating_add(1);
         }
         let supplied = retry.and_then(|value| retry_delay(value, now));
-        let fallback = (60u64 << wait.failures.saturating_sub(1).min(4)).min(900);
+        // The license limit seems to cover about the last half hour, and Spotify doesn't
+        // send a wait. Trying sooner is refused again, so start long.
+        let fallback = if wait.failures <= 1 { 900 } else { 1800 };
         let delay = supplied.unwrap_or(Duration::from_secs(fallback));
-        wait.until_ms = wait.until_ms.max(millis(now + delay));
+        let until_ms = millis(now + delay);
+        if until_ms > wait.until_ms {
+            wait.until_ms = until_ms;
+            wait.estimated = supplied.is_none();
+        }
         let source = if supplied.is_some() {
             "Retry-After"
         } else {
@@ -154,7 +165,10 @@ mod tests {
 
     fn limited(limit: &PlaybackLimit, stage: Stage, now: SystemTime, retry: Option<&str>) -> u64 {
         match limit.record(stage, StatusCode::TOO_MANY_REQUESTS, retry, now) {
-            Err(Error::PlaybackLimited(seconds)) => seconds,
+            Err(Error::PlaybackLimited { seconds, estimated }) => {
+                assert_eq!(estimated, limit.lock().unwrap().estimated);
+                seconds
+            }
             other => panic!("expected a cooldown, got {other:?}"),
         }
     }
@@ -171,7 +185,10 @@ mod tests {
         assert_eq!(wait.failures, 1);
         assert!(matches!(
             wait.check(now + Duration::from_millis(119_500)),
-            Err(Error::PlaybackLimited(1))
+            Err(Error::PlaybackLimited {
+                seconds: 1,
+                estimated: false
+            })
         ));
         assert!(wait.check(now + Duration::from_secs(120)).is_ok());
     }
@@ -180,16 +197,17 @@ mod tests {
     fn consecutive_refusals_back_off_until_a_license_succeeds() {
         let limit = PlaybackLimit::new(None);
         let mut now = SystemTime::now();
-        for seconds in [60, 120, 240, 480, 900, 900] {
+        for seconds in [900, 1800, 1800] {
             assert_eq!(limited(&limit, License, now, None), seconds);
+            assert!(limit.lock().unwrap().estimated);
             now += Duration::from_secs(seconds + 1);
             limit.record(Media, StatusCode::OK, None, now).unwrap();
         }
         limit.record(License, StatusCode::OK, None, now).unwrap();
-        assert_eq!(limited(&limit, License, now, Some("invalid")), 60);
+        assert_eq!(limited(&limit, License, now, Some("invalid")), 900);
         assert_eq!(
-            limited(&limit, License, now + Duration::from_secs(2000), Some("0")),
-            60
+            limited(&limit, License, now + Duration::from_secs(2800), Some("0")),
+            900
         );
     }
 
@@ -198,18 +216,24 @@ mod tests {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let open = || PlaybackLimit::new(Some(path.clone()));
         let now = SystemTime::now();
-        assert_eq!(limited(&open(), License, now, None), 60);
-        assert!(matches!(open().check(), Err(Error::PlaybackLimited(_))));
+        assert_eq!(limited(&open(), License, now, None), 900);
+        assert!(matches!(
+            open().check(),
+            Err(Error::PlaybackLimited {
+                estimated: true,
+                ..
+            })
+        ));
         assert_eq!(
-            limited(&open(), License, now + Duration::from_secs(80), None),
-            120
+            limited(&open(), License, now + Duration::from_secs(1000), None),
+            1800
         );
         open()
             .record(
                 License,
                 StatusCode::OK,
                 None,
-                now + Duration::from_secs(201),
+                now + Duration::from_secs(2801),
             )
             .unwrap();
         assert!(!path.exists());

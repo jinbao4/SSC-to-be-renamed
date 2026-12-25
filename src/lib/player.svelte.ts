@@ -56,6 +56,10 @@ function savedVolume() {
 	return 50;
 }
 
+// Each song that loads uses one of the few licenses Spotify allows. Wait this
+// long after a skip, so only the song the user stops on asks for one.
+const SKIP_PAUSE_MS = 500;
+
 class Player {
 	now = $state<NowPlaying | null>(null);
 	error = $state<string | null>(null);
@@ -191,6 +195,7 @@ class Player {
 	#sessionAssets = new Set<string>();
 	#failed = $state(false);
 	#retryAt = 0;
+	#estimated = false;
 	#remainingWait = $state(0);
 	#waiting = $state<"auto" | "paused" | null>(null);
 	#automaticAttempts = 0;
@@ -205,7 +210,8 @@ class Player {
 	#rememberLimit(error: unknown) {
 		const reason = toAppError(error);
 		if (reason.kind !== "playback_limited") return;
-		this.#retryAt = Math.max(this.#retryAt, Date.now() + reason.message * 1000);
+		this.#retryAt = Math.max(this.#retryAt, Date.now() + reason.message.seconds * 1000);
+		this.#estimated = reason.message.estimated;
 		this.#updateWait();
 	}
 
@@ -238,7 +244,9 @@ class Player {
 	#blocked(track: Track) {
 		if (this.autoResume || isLocal(track.uri) || Date.now() >= this.#retryAt) return false;
 		if (!this.#failed && this.#track?.uri === track.uri && this.#audio?.src && !this.#audio.error) return false;
-		this.error = errorText({ kind: "playback_limited", message: (this.#retryAt - Date.now()) / 1000 });
+		this.error = errorText({ kind: "playback_limited", message: {
+			seconds: (this.#retryAt - Date.now()) / 1000, estimated: this.#estimated,
+		} });
 		return true;
 	}
 	#certificate?: Promise<number[]>;
@@ -488,18 +496,18 @@ class Player {
 		this.#save(true);
 	}
 
-	step(direction: -1 | 1) {
+	step(direction: -1 | 1, skipped = true) {
 		const next = this.adjacent(direction);
 		if (!next || this.#blocked(next)) return;
 		this.#queue = this.#queue.at(this.#queue.adjacent(direction, this.repeat));
-		return this.#playCurrent(direction);
+		return this.#playCurrent(direction, undefined, 0, skipped);
 	}
 
 	#ended = () => {
 		this.#sync();
 		if (this.#resolving || this.#failed || !this.#audio?.ended) return;
 		if (this.canNext) {
-			if (preferences.values.autoAdvance) void this.step(1);
+			if (preferences.values.autoAdvance) void this.step(1, false);
 		} else if (preferences.values.autoplay && this.signedIn && this.#track && !isLocal(this.#track.uri)) {
 			void this.#continueArtist(this.#track);
 		}
@@ -517,7 +525,7 @@ class Player {
 				&& !(preferences.values.hideExplicitSearch && t.explicit));
 			if (!next.length) return;
 			this.#queue = this.#queue.add(next);
-			await this.step(1);
+			await this.step(1, false);
 		} catch (error) {
 			if (request === this.#request) this.error = errorText(error);
 		}
@@ -556,7 +564,7 @@ class Player {
 
 	// Direct selections report the error. Queue navigation skips only confirmed
 	// unavailable tracks, with at most one pass even when repeat is enabled.
-	async #playCurrent(direction: -1 | 0 | 1 = 0, remaining = this.#queue.items.length - 1, fade = 0): Promise<void> {
+	async #playCurrent(direction: -1 | 0 | 1 = 0, remaining = this.#queue.items.length - 1, fade = 0, skipped = false): Promise<void> {
 		const track = this.#queue.current?.track;
 		if (!track) return;
 		const restoring = (this.#parked || this.#waiting !== null) && this.#track?.uri === track.uri;
@@ -584,7 +592,6 @@ class Player {
 				return;
 			}
 		}
-		const started = performance.now();
 		this.#nextPrepared = "";
 		const request = ++this.#request;
 		this.error = null;
@@ -604,13 +611,18 @@ class Player {
 				this.#audio.removeAttribute("src");
 				this.#audio.load();
 			}
-			void this.#getCertificate();
-			const { result, prepared } = this.#lookup(track.uri);
 			this.#track = track;
 			if (!restoring) this.positionMs = 0;
 			this.#restoreSeek = this.positionMs > 0;
 			this.buffering = true;
 			this.#publish(false);
+			if (skipped) {
+				await new Promise((done) => setTimeout(done, SKIP_PAUSE_MS));
+				if (request !== this.#request) return;
+			}
+			const started = performance.now();
+			void this.#getCertificate();
+			const { result, prepared } = this.#lookup(track.uri);
 			const media = await result;
 			const resolved = performance.now();
 			if (request !== this.#request) return;
