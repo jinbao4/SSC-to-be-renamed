@@ -83,8 +83,11 @@
 <Tooltip.Provider delayDuration={400}>
 	<div class="bg-sidebar text-foreground flex h-screen flex-col">
 		<TopBar />
-		<div class="relative flex min-h-0 flex-1 gap-2 px-2">
-			<Sidebar />
+		<div class="relative flex min-h-0 flex-1 px-2">
+			<!-- Margins, not a gap, so the space closes smoothly along with the panel. -->
+			{#if preferences.values.showLibrary}
+				<div class="mr-2 flex min-h-0 shrink-0" transition:slide={{ axis: "x", duration }}><Sidebar /></div>
+			{/if}
 			<main
 				bind:this={main}
 				class="bg-background @container min-w-0 flex-1 overflow-y-auto rounded-xl p-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [view-transition-name:page]"
@@ -94,7 +97,7 @@
 			{#if ui.nowPlayingOpen}
 				<!-- Floats over the page in a small window instead of squeezing it. -->
 				<div
-					class="flex min-h-0 shrink-0 rounded-xl max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-2 max-[900px]:z-10 max-[900px]:shadow-2xl"
+					class="ml-2 flex min-h-0 shrink-0 rounded-xl max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-2 max-[900px]:z-10 max-[900px]:shadow-2xl"
 					transition:slide={{ axis: "x", duration }}
 				>
 					<NowPlayingPanel />

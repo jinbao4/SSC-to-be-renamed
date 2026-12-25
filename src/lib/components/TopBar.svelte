@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
-	import { ChevronLeft, ChevronRight, House, LogIn, Search, X } from "@lucide/svelte";
+	import { ChevronLeft, ChevronRight, House, LogIn, PanelLeft, Search, X } from "@lucide/svelte";
 	import { errorText, signIn } from "$lib/api";
 	import IconButton from "$lib/components/IconButton.svelte";
 	import ProfileMenu from "$lib/components/ProfileMenu.svelte";
 	import ThemeMenu from "$lib/components/ThemeMenu.svelte";
 	import { Button } from "$lib/components/ui/button";
+	import { preferences } from "$lib/preferences.svelte";
 	import { player } from "$lib/player.svelte";
 	import { ui } from "$lib/ui.svelte";
 
@@ -30,6 +31,13 @@
 <header class="grid grid-cols-[minmax(max-content,1fr)_minmax(0,28rem)_minmax(max-content,1fr)] items-center gap-4 px-4 py-2.5">
 	<div class="flex items-center gap-1">
 		<span class="text-primary mr-3 text-xl font-bold tracking-tight">SSC</span>
+		<IconButton
+			label={preferences.values.showLibrary ? "Hide library" : "Show library"}
+			aria-expanded={preferences.values.showLibrary}
+			onclick={() => preferences.toggle("showLibrary")}
+		>
+			<PanelLeft />
+		</IconButton>
 		<IconButton label="Back" onclick={() => history.back()}><ChevronLeft class="size-5" /></IconButton>
 		<IconButton label="Forward" onclick={() => history.forward()}><ChevronRight class="size-5" /></IconButton>
 	</div>

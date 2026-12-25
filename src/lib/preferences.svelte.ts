@@ -6,6 +6,7 @@ const defaults = {
 	preload: true,
 	saveRecents: true,
 	compactLibrary: false,
+	showLibrary: true,
 	openNowPlaying: false,
 	autoQuality: true,
 	showLocalFiles: false,
