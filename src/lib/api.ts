@@ -1,16 +1,18 @@
 // The only file that calls Rust. One function per command.
 import { invoke } from "@tauri-apps/api/core";
-import type { AppError, Lyrics, NowPlaying, PlayerAction, Track } from "./types";
-
-export const nowPlaying = () => invoke<NowPlaying | null>("now_playing");
+import type { AppError, Lyrics, Track } from "./types";
 
 export const signIn = () => invoke<void>("sign_in");
 
 export const signOut = () => invoke<void>("sign_out");
 
-export const playerControl = (action: PlayerAction) => invoke<void>("player_control", { action });
+export const resolveMedia = (uri: string) =>
+	invoke<{ manifest: string; fileId: string }>("resolve_media", { uri });
 
-export const playUri = (uri: string) => invoke<void>("play_uri", { uri });
+export const fairplayCertificate = () => invoke<number[]>("fairplay_certificate");
+
+export const fairplayLicense = (challenge: Uint8Array) =>
+	invoke<number[]>("fairplay_license", { challenge: Array.from(challenge) });
 
 export const getLyrics = ({ title, artist, album, durationMs }: Track) =>
 	invoke<Lyrics | null>("get_lyrics", { title, artist, album, durationMs });

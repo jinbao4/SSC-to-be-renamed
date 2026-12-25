@@ -42,7 +42,7 @@
 		{#each results as track (track.uri)}
 			<li>
 				<button class="hover:bg-muted flex w-full items-center gap-3 rounded-md p-2 text-left text-sm"
-					onclick={() => player.play(track.uri)}>
+					onclick={() => player.play(track)}>
 					<span class="min-w-0 flex-1">
 						<span class="block truncate font-medium">{track.title}</span>
 						<span class="text-muted-foreground block truncate">{track.artist}</span>

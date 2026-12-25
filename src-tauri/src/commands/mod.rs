@@ -2,4 +2,4 @@
 pub mod auth;
 pub mod catalog;
 pub mod lyrics;
-pub mod player;
+pub mod media;

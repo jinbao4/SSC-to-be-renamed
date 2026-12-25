@@ -5,7 +5,7 @@ mod error;
 mod models;
 mod state;
 
-use commands::{catalog, lyrics, player};
+use commands::{catalog, lyrics, media};
 
 pub fn run() {
     tauri::Builder::default()
@@ -14,10 +14,9 @@ pub fn run() {
             commands::auth::sign_in,
             commands::auth::sign_out,
             commands::auth::spotify_identity,
-            commands::auth::spotify_playback_update,
-            player::now_playing,
-            player::player_control,
-            player::play_uri,
+            media::resolve_media,
+            media::fairplay_certificate,
+            media::fairplay_license,
             lyrics::get_lyrics,
             catalog::search,
         ])

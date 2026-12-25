@@ -9,13 +9,15 @@ A Tauri desktop player. Sign in to Spotify's embedded web player; SSC searches t
 
 ## Spotify login and playback
 
-Choose **Sign in to Spotify** in the sidebar. SSC opens Spotify's own login page in a separate embedded webview. Spotify handles the password and session cookies; SSC observes the web player token in memory for search requests and uses the embedded web player for protected audio playback. The access token is not written to disk. The embedded web player window needs to stay open while playing.
+Choose **Sign in to Spotify** in the sidebar. SSC opens Spotify's login page in an embedded webview. Spotify handles the password and keeps its session cookies in the webview's persistent profile. SSC observes the webview's `/api/token` and client-token responses, validates that they came from `open.spotify.com`, and keeps the short-lived identity in memory for direct Spotify API requests. The bearer token is not written to disk; when it expires, sign in again to let Spotify issue a fresh token from the saved browser session. **Sign out** clears the in-memory identity and navigates the webview to Spotify's logout page.
+
+Playback is being moved away from Spotify's web-player UI to Spotify's encrypted media manifests and its FairPlay license flow. This direct playback path is not yet fully wired into the app's Tauri permissions and should not be considered working.
 
 This uses undocumented Spotify web-player endpoints, which may change without notice and may not comply with Spotify's terms. Use at your own risk.
 
 ## Remaining endpoints
 
-Lyrics lookup is still unimplemented. Search and basic player controls now use the embedded web player.
+Lyrics lookup is still unimplemented.
 
 | Command | File | Returns |
 | --- | --- | --- |
