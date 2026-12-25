@@ -1,16 +1,15 @@
 <script lang="ts">
 	import "../app.css";
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { slide } from "svelte/transition";
 	import { afterNavigate, onNavigate } from "$app/navigation";
-	import { CircleAlert, X } from "@lucide/svelte";
-	import IconButton from "$lib/components/IconButton.svelte";
+	import { toast } from "svelte-sonner";
 	import NowPlayingPanel from "$lib/components/NowPlayingPanel.svelte";
 	import PlayerBar from "$lib/components/PlayerBar.svelte";
 	import Sidebar from "$lib/components/Sidebar.svelte";
 	import TopBar from "$lib/components/TopBar.svelte";
-	import * as Alert from "$lib/components/ui/alert";
+	import { Toaster } from "$lib/components/ui/sonner";
 	import * as Tooltip from "$lib/components/ui/tooltip";
 	import { player } from "$lib/player.svelte";
 	import { spotifyData } from "$lib/spotifyData.svelte";
@@ -26,6 +25,23 @@
 	$effect(() => {
 		if (player.signedIn) void spotifyData.refresh();
 		else spotifyData.clear();
+	});
+
+	// Errors pop up as a note. Closing it, or the next action, clears the error.
+	$effect(() => {
+		const message = player.error;
+		if (!message) return;
+		let current = true;
+		const clear = () => {
+			if (current) player.error = null;
+		};
+		const id = untrack(() =>
+			toast.error(message, { duration: 8000, onDismiss: clear, onAutoClose: clear }),
+		);
+		return () => {
+			current = false;
+			toast.dismiss(id);
+		};
 	});
 
 	// Cross-fade between pages where the webview supports it.
@@ -58,17 +74,6 @@
 				bind:this={main}
 				class="bg-background @container min-w-0 flex-1 overflow-y-auto rounded-xl p-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [view-transition-name:page]"
 			>
-				{#if player.error}
-					<div transition:slide={{ duration }}>
-						<Alert.Root variant="destructive" class="mb-6 pr-12">
-							<CircleAlert />
-							<Alert.Description>{player.error}</Alert.Description>
-							<Alert.Action class="top-1 right-1">
-								<IconButton label="Dismiss" onclick={() => (player.error = null)}><X /></IconButton>
-							</Alert.Action>
-						</Alert.Root>
-					</div>
-				{/if}
 				{@render children()}
 			</main>
 			{#if ui.nowPlayingOpen}
@@ -83,4 +88,5 @@
 		</div>
 		<PlayerBar />
 	</div>
+	<Toaster position="bottom-right" offset={{ bottom: 104, right: 16 }} closeButton />
 </Tooltip.Provider>

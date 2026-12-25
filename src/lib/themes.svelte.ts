@@ -112,8 +112,8 @@ class Themes {
 		this.#save();
 	}
 
-	/** Adds every colour scheme in a color.ini and switches to the first. */
-	import(source: string) {
+	/** Adds every colour scheme in a color.ini, switches to the first, and returns how many are new. */
+	import(source: string): number {
 		const found = parseColorIni(source);
 		if (!found.length) {
 			throw new Error("No colours found. Choose a Spicetify theme’s color.ini file.");
@@ -129,8 +129,10 @@ class Themes {
 			all.push({ name: unique, colors });
 			return unique;
 		});
+		const added = all.length - builtIn.length - this.imported.length;
 		this.imported = all.slice(builtIn.length);
 		this.select(names[0]);
+		return added;
 	}
 
 	/** Removes one imported theme, or all of them. */

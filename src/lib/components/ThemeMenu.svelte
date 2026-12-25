@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { FileUp, Palette, Trash2 } from "@lucide/svelte";
+	import { toast } from "svelte-sonner";
 	import { errorText } from "$lib/api";
 	import IconButton from "$lib/components/IconButton.svelte";
 	import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-	import { player } from "$lib/player.svelte";
 	import type { Theme } from "$lib/theme";
 	import { builtIn, themes } from "$lib/themes.svelte";
 
@@ -13,11 +13,13 @@
 	async function importFile() {
 		const file = input?.files?.[0];
 		if (!file) return;
-		player.error = null;
 		try {
-			themes.import(await file.text());
+			const added = themes.import(await file.text());
+			toast.success(added ? `Added ${added} ${added === 1 ? "theme" : "themes"}` : "You already have this theme", {
+				description: `Now using ${themes.current}`,
+			});
 		} catch (error) {
-			player.error = errorText(error);
+			toast.error(errorText(error));
 		}
 		// Lets the same file be picked again after editing it.
 		if (input) input.value = "";
