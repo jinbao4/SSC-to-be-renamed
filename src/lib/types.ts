@@ -30,6 +30,6 @@ export interface Lyrics {
 }
 
 export interface AppError {
-	kind: "not_implemented" | "invalid_input" | "network" | "other";
+	kind: "not_implemented" | "invalid_input" | "track_unavailable" | "network" | "other";
 	message: string;
 }

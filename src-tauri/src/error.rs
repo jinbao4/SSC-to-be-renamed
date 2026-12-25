@@ -9,6 +9,7 @@ pub enum Error {
     /// The command exists but its body hasn't been written yet.
     NotImplemented(&'static str),
     InvalidInput(&'static str),
+    TrackUnavailable(&'static str),
     Network(String),
     Other(String),
 }

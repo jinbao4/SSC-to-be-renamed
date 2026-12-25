@@ -12,7 +12,7 @@ export const authStatus = () => invoke<boolean>("auth_status");
 export const nowPlaying = () => invoke<NowPlaying | null>("now_playing");
 
 export const resolveMedia = (uri: string) =>
-	invoke<{ manifest: string; fileId: string }>("resolve_media", { uri });
+	invoke<{ playlistUrl: string; fileId: string }>("resolve_media", { uri });
 
 export const fairplayCertificate = () => invoke<number[]>("fairplay_certificate");
 

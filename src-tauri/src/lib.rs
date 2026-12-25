@@ -3,6 +3,7 @@ mod commands;
 mod debug;
 mod error;
 mod models;
+mod playlist;
 mod state;
 
 use commands::{catalog, library, lyrics, media};

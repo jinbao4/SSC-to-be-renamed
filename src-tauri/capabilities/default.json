@@ -16,6 +16,8 @@
       "allow-player-control",
       "allow-play-uri",
       "allow-resolve-media",
+      "allow-fairplay-certificate",
+      "allow-fairplay-license",
       "allow-get-lyrics",
       "allow-search",
       "allow-daily-mixes",
