@@ -48,6 +48,24 @@ fn retry_delay(value: &str, now: SystemTime) -> Option<Duration> {
     (!delay.is_zero() && now.checked_add(delay).is_some()).then_some(delay)
 }
 
+// The last few hundred playback calls, to show what led up to a refusal. Each line
+// is a time, a step and a status. Never add songs, accounts or tokens.
+const KEEP_CALLS: usize = 400;
+
+fn note_call(path: &std::path::Path, stage: &Stage, status: StatusCode, now: SystemTime) {
+    let old = std::fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<_> = old.lines().collect();
+    let mut text = lines[lines.len().saturating_sub(KEEP_CALLS - 1)..].join("\n");
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    let time = httpdate::fmt_http_date(now);
+    text.push_str(&format!("{time} {stage:?} {}\n", status.as_u16()));
+    if std::fs::write(path, text).is_err() {
+        crate::debug::log("Could not record a playback call");
+    }
+}
+
 impl Wait {
     fn check(&self, now: SystemTime) -> Result<()> {
         let remaining = self.until_ms.saturating_sub(millis(now));
@@ -104,6 +122,15 @@ impl PlaybackLimit {
             "Playback {stage:?} HTTP status {}",
             status.as_u16()
         ));
+        if let Some(file) = &self.file {
+            let _one_at_a_time = self.lock()?;
+            note_call(
+                &file.with_file_name("playback-calls.log"),
+                &stage,
+                status,
+                now,
+            );
+        }
         if status != StatusCode::TOO_MANY_REQUESTS {
             // Media lookups can still succeed while licenses are limited.
             if stage == Stage::License && status.is_success() {
@@ -212,8 +239,27 @@ mod tests {
     }
 
     #[test]
-    fn restart_keeps_wait_and_streak() {
+    fn records_only_the_latest_calls() {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let now = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        for _ in 0..KEEP_CALLS + 5 {
+            note_call(&path, &Media, StatusCode::OK, now);
+        }
+        note_call(&path, &License, StatusCode::TOO_MANY_REQUESTS, now);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().count(), KEEP_CALLS);
+        assert_eq!(
+            text.lines().last(),
+            Some("Tue, 14 Nov 2023 22:13:20 GMT License 429")
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn restart_keeps_wait_and_streak() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("wait.json");
         let open = || PlaybackLimit::new(Some(path.clone()));
         let now = SystemTime::now();
         assert_eq!(limited(&open(), License, now, None), 900);
@@ -237,5 +283,7 @@ mod tests {
             )
             .unwrap();
         assert!(!path.exists());
+        assert!(dir.join("playback-calls.log").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
