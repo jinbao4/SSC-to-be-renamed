@@ -1,3 +1,4 @@
+mod auth;
 mod client;
 mod commands;
 mod error;
@@ -10,6 +11,10 @@ pub fn run() {
     tauri::Builder::default()
         .manage(state::AppState::new())
         .invoke_handler(tauri::generate_handler![
+            commands::auth::sign_in,
+            commands::auth::sign_out,
+            commands::auth::spotify_identity,
+            commands::auth::spotify_playback_update,
             player::now_playing,
             player::player_control,
             player::play_uri,

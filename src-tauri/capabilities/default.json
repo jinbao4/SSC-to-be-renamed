@@ -1,15 +1,30 @@
-{
-  "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "main",
-  "description": "What the main window may call",
-  "windows": ["main"],
-  "permissions": [
-    "core:event:allow-listen",
-    "core:event:allow-unlisten",
-    "allow-now-playing",
-    "allow-player-control",
-    "allow-play-uri",
-    "allow-get-lyrics",
-    "allow-search"
-  ]
-}
+[
+  {
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "main",
+    "description": "Commands available to SSC's local interface",
+    "windows": ["main"],
+    "permissions": [
+      "core:event:allow-listen",
+      "core:event:allow-unlisten",
+      "allow-sign-in",
+      "allow-sign-out",
+      "allow-now-playing",
+      "allow-player-control",
+      "allow-play-uri",
+      "allow-get-lyrics",
+      "allow-search"
+    ]
+  },
+  {
+    "identifier": "spotify-player",
+    "description": "Limited identity and playback callbacks from Spotify's web player",
+    "windows": ["spotify-player"],
+    "remote": {
+      "urls": [
+        "https://open.spotify.com/*"
+      ]
+    },
+    "permissions": ["allow-spotify-identity", "allow-spotify-playback-update"]
+  }
+]

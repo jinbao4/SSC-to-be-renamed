@@ -17,5 +17,5 @@
 	</div>
 {:else}
 	<h1 class="text-2xl font-semibold">Nothing playing</h1>
-	<p class="text-muted-foreground mt-2">Start a song in Spotify and it shows up here.</p>
+	<p class="text-muted-foreground mt-2">Sign in to Spotify, then choose a song from Search.</p>
 {/if}

@@ -1,25 +1,25 @@
 # SSC
 
-A Tauri desktop player. The Spotify app plays the music. SSC shows what's playing, controls it and adds lyrics.
+A Tauri desktop player. Sign in to Spotify's embedded web player; SSC searches tracks, starts playback and shows playback status and lyrics.
 
 ## Run
 
     bun install --frozen-lockfile
     bun run tauri dev
 
-## Endpoints to write
+## Spotify login and playback
 
-Each one returns `NotImplemented` until you fill it in. The interface is already connected to all five.
+Choose **Sign in to Spotify** in the sidebar. SSC opens Spotify's own login page in a separate embedded webview. Spotify handles the password and session cookies; SSC observes the web player token in memory for search requests and uses the embedded web player for protected audio playback. The access token is not written to disk. The embedded web player window needs to stay open while playing.
+
+This uses undocumented Spotify web-player endpoints, which may change without notice and may not comply with Spotify's terms. Use at your own risk.
+
+## Remaining endpoints
+
+Lyrics lookup is still unimplemented. Search and basic player controls now use the embedded web player.
 
 | Command | File | Returns |
 | --- | --- | --- |
-| `now_playing` | `src-tauri/src/client.rs` | the current song, or `None` |
-| `player_control` | `src-tauri/src/client.rs` | nothing |
-| `play_uri` | `src-tauri/src/client.rs` | nothing |
 | `get_lyrics` | `src-tauri/src/commands/lyrics.rs` | LRC or plain text, or `None` |
-| `search` | `src-tauri/src/commands/catalog.rs` | a list of songs |
-
-Start with `now_playing`: the player bar, home page and lyrics page all depend on it.
 
 ## Add another command
 

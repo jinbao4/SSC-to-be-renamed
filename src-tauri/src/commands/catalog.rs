@@ -9,7 +9,12 @@ use crate::{
 /// Songs matching `query`.
 #[tauri::command]
 pub async fn search(state: State<'_, AppState>, query: String) -> Result<Vec<Track>> {
-    // TODO: your code here. `state.http` is a ready HTTP client.
-    let _ = (state, query);
-    Err(Error::NotImplemented("search"))
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    if query.len() > 200 {
+        return Err(Error::InvalidInput("search query is too long"));
+    }
+    state.search_tracks(query).await
 }
