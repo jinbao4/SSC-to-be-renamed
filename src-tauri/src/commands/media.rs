@@ -57,7 +57,7 @@ pub async fn resolve_media(
         .await?;
     state.playback_limit.observe(Stage::Media, &response)?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-        clear_identity(&state)?;
+        state.reject(&identity)?;
         return Err(Error::InvalidInput(
             "Spotify session expired; sign in again",
         ));
@@ -85,7 +85,7 @@ pub async fn resolve_media(
         .await?;
     state.playback_limit.observe(Stage::Manifest, &response)?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-        clear_identity(&state)?;
+        state.reject(&identity)?;
         return Err(Error::InvalidInput(
             "Spotify session expired; sign in again",
         ));
@@ -129,6 +129,12 @@ pub async fn fairplay_certificate(
     state
         .playback_limit
         .observe(Stage::Certificate, &response)?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        state.reject(&identity)?;
+        return Err(Error::InvalidInput(
+            "Spotify session expired. Sign in again.",
+        ));
+    }
     if !response.status().is_success() {
         return Err(Error::Network(format!(
             "Spotify FairPlay certificate returned {}",
@@ -171,7 +177,7 @@ pub async fn fairplay_license(
         })?;
     state.playback_limit.observe(Stage::License, &response)?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-        clear_identity(&state)?;
+        state.reject(&identity)?;
         return Err(Error::InvalidInput(
             "Spotify session expired; sign in again",
         ));
@@ -186,14 +192,6 @@ pub async fn fairplay_license(
         )));
     }
     Ok(response.bytes().await?.to_vec())
-}
-
-fn clear_identity(state: &AppState) -> Result<()> {
-    *state
-        .identity
-        .lock()
-        .map_err(|_| Error::Other("authentication state is unavailable".into()))? = None;
-    Ok(())
 }
 
 fn ensure_main_window(window: &WebviewWindow) -> Result<()> {

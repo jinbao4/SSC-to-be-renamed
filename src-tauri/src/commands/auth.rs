@@ -5,6 +5,7 @@ use crate::{
     debug,
     error::{Error, Result},
     models::NowPlaying,
+    session::SystemVault,
     state::AppState,
 };
 
@@ -14,6 +15,36 @@ const AUTH_WINDOW: &str = "spotify-auth";
 const DESKTOP_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15";
 const LOGIN_URL: &str =
     "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F";
+
+// WKWebView can still have layer commits in flight when authentication finishes.
+// Hide immediately, then let WebKit unload the live page before closing its window.
+fn dismiss_auth(window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window.hide();
+        let blank = tauri::Url::parse("about:blank").expect("static URL");
+        if window.navigate(blank).is_ok() {
+            return;
+        }
+        debug::log("Could not unload Spotify sign-in page");
+    }
+    if window.close().is_err() {
+        debug::log("Could not close Spotify sign-in window");
+    }
+}
+
+fn auth_page_loaded(window: tauri::WebviewWindow, page: tauri::webview::PageLoadPayload<'_>) {
+    if !matches!(page.event(), PageLoadEvent::Finished) {
+        return;
+    }
+    if page.url().as_str() == "about:blank" {
+        debug::log("Spotify sign-in page unloaded");
+        // Tauri queues close on the event loop, outside the navigation callback.
+        let _ = window.close();
+    } else {
+        debug::page_loaded(page.url());
+    }
+}
 
 #[tauri::command]
 pub fn sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
@@ -39,15 +70,10 @@ pub fn sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
         .title("Spotify sign in")
         .inner_size(1024.0, 720.0)
         .user_agent(DESKTOP_USER_AGENT)
-        .initialization_script(CAPTURE_SCRIPT);
+        .initialization_script(CAPTURE_SCRIPT)
+        .on_page_load(auth_page_loaded);
     if cfg!(debug_assertions) {
-        builder = builder
-            .initialization_script(debug::WATCH_SCRIPT)
-            .on_page_load(|_, page| {
-                if matches!(page.event(), PageLoadEvent::Finished) {
-                    debug::page_loaded(page.url());
-                }
-            });
+        builder = builder.initialization_script(debug::WATCH_SCRIPT);
     }
     let window = builder
         .build()
@@ -60,29 +86,43 @@ pub fn sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn sign_out(state: State<'_, AppState>) -> Result<()> {
-    *state
-        .identity
-        .lock()
-        .map_err(|_| Error::Other("authentication state is unavailable".into()))? = None;
+#[tauri::command(async)]
+pub fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    {
+        let mut session = state.session()?;
+        session.sign_out(&SystemVault)?;
+        state
+            .web_player
+            .lock()
+            .map_err(|_| Error::Other("Spotify player state is unavailable".into()))?
+            .take();
+    }
     *state
         .now_playing
         .lock()
         .map_err(|_| Error::Other("playback state is unavailable".into()))? = None;
-    let player = state
-        .web_player
-        .lock()
-        .map_err(|_| Error::Other("Spotify player state is unavailable".into()))?
-        .clone();
-    if let Some(window) = player {
-        window
-            .navigate(
-                "https://accounts.spotify.com/logout"
-                    .parse::<tauri::Url>()
-                    .map_err(|error| Error::Other(error.to_string()))?,
-            )
-            .map_err(|error| Error::Other(error.to_string()))?;
+    if let Some(window) = app.get_webview_window(AUTH_WINDOW) {
+        dismiss_auth(&window);
+    }
+    if let Some(window) = app.get_webview_window("spotify-account") {
+        let _ = window.close();
+    }
+
+    // Sign out the embedded browser too, even when the login window has already closed.
+    // This separate window has no SSC commands or initialization scripts.
+    let url = tauri::Url::parse("https://accounts.spotify.com/logout").expect("fixed Spotify URL");
+    let logout = WebviewWindowBuilder::new(&app, "spotify-logout", WebviewUrl::External(url))
+        .title("Signing out of Spotify")
+        .inner_size(560.0, 520.0)
+        .focused(false)
+        .on_page_load(|window, page| {
+            if matches!(page.event(), PageLoadEvent::Finished) {
+                let _ = window.close();
+            }
+        })
+        .build();
+    if logout.is_err() {
+        debug::log("Could not open Spotify logout page. Local session cleared.");
     }
     Ok(())
 }
@@ -101,48 +141,33 @@ pub fn spotify_identity(
         return Err(Error::InvalidInput("invalid Spotify identity"));
     }
 
-    let close_after_save =
-        !anonymous && !access_token.trim().is_empty() && !client_token.trim().is_empty();
-    let mut current = state
-        .identity
-        .lock()
-        .map_err(|_| Error::Other("authentication state is unavailable".into()))?;
+    let identity = Identity {
+        access_token,
+        client_token,
+        expires_at_ms,
+        anonymous,
+    };
+    if !identity.usable() {
+        return Ok(());
+    }
+    let mut current = state.session()?;
     let mut web_player = state
         .web_player
         .lock()
         .map_err(|_| Error::Other("Spotify player state is unavailable".into()))?;
-    let mut now_playing = state
+    // Ignore partial, repeated or late notifications from a closing sign-in window.
+    if web_player.take().is_none() {
+        return Ok(());
+    }
+    current.signed_in(identity);
+    *state
         .now_playing
         .lock()
-        .map_err(|_| Error::Other("playback state is unavailable".into()))?;
-    *current = if anonymous {
-        None
-    } else {
-        Some(Identity {
-            access_token,
-            client_token,
-            expires_at_ms,
-            anonymous,
-        })
-    };
-    let should_close = close_after_save && web_player.take().is_some();
-    if should_close {
-        *now_playing = None;
-    }
-    drop(current);
+        .map_err(|_| Error::Other("playback state is unavailable".into()))? = None;
     drop(web_player);
-    drop(now_playing);
+    drop(current);
 
-    if should_close {
-        let window = window.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            if let Err(error) = window.close() {
-                eprintln!("SSC auth: could not close Spotify window: {error}");
-            }
-        });
-    }
-
+    dismiss_auth(&window);
     Ok(())
 }
 
@@ -153,6 +178,14 @@ pub fn spotify_playback_update(
     state_update: Option<NowPlaying>,
 ) -> Result<()> {
     ensure_spotify_auth_origin(&window)?;
+    // A final callback during unload must not overwrite SSC's player state.
+    let web_player = state
+        .web_player
+        .lock()
+        .map_err(|_| Error::Other("Spotify player state is unavailable".into()))?;
+    if web_player.is_none() {
+        return Ok(());
+    }
     if let Some(update) = &state_update {
         if !update.track.uri.starts_with("spotify:track:")
             || update.track.uri.len() > 256
@@ -178,18 +211,28 @@ pub fn now_playing(state: State<'_, AppState>) -> Result<Option<NowPlaying>> {
 
 /// Whether SSC currently holds a usable Spotify identity. Returns a plain
 /// boolean only -- no token or account detail ever crosses to the frontend.
-#[tauri::command]
-pub fn auth_status(state: State<'_, AppState>) -> bool {
-    state.identity().is_ok()
+#[tauri::command(async)]
+pub fn auth_status(app: AppHandle, state: State<'_, AppState>) -> Result<bool> {
+    let reconnect = state.session()?.restore(&SystemVault)?;
+    if reconnect && !crate::login_start() && app.get_webview_window(AUTH_WINDOW).is_none() {
+        // Ask Spotify to continue its own browser session. If it needs user input,
+        // the ordinary sign-in window stays open. Cancelling never triggers a loop.
+        sign_in(app, state)?;
+        return Ok(false);
+    }
+    Ok(state
+        .session()?
+        .current
+        .as_ref()
+        .is_some_and(Identity::usable))
 }
 
 fn ensure_spotify_auth_origin(window: &tauri::WebviewWindow) -> Result<()> {
+    let url = window
+        .url()
+        .map_err(|error| Error::Other(error.to_string()))?;
     if window.label() != AUTH_WINDOW
-        || window
-            .url()
-            .map_err(|error| Error::Other(error.to_string()))?
-            .host_str()
-            != Some("open.spotify.com")
+        || url.origin().ascii_serialization() != "https://open.spotify.com"
     {
         return Err(Error::InvalidInput(
             "Spotify identity source is not trusted",
@@ -202,6 +245,7 @@ fn ensure_spotify_auth_origin(window: &tauri::WebviewWindow) -> Result<()> {
 pub struct Profile {
     name: String,
     image: Option<String>,
+    account: Option<String>,
 }
 
 fn parse_profile(body: &serde_json::Value) -> Result<Profile> {
@@ -225,22 +269,42 @@ fn parse_profile(body: &serde_json::Value) -> Result<Profile> {
         .filter(|(_, url)| url.starts_with("https://"))
         .max_by_key(|(width, _)| *width)
         .map(|(_, url)| url.to_owned());
+    // Display names can be changed or shared. Only a stable profile ID
+    // may select a saved queue, never the display name or a session token.
+    let account = profile["username"]
+        .as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .or_else(|| profile["uri"].as_str()?.strip_prefix("spotify:user:"))
+        .filter(|id| !id.is_empty() && id.len() <= 256)
+        .map(str::to_owned);
     Ok(Profile {
         name: name.to_owned(),
         image,
+        account,
     })
 }
 
 #[tauri::command]
-pub async fn spotify_profile(state: State<'_, AppState>) -> Result<Profile> {
+pub async fn spotify_profile(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<Profile> {
+    let identity = state.identity()?;
     let result = state
-        .pathfinder(
+        .pathfinder_as(
+            &identity,
             "profileAttributes",
             "08ffb4730af3746e04a8301396f20875dbbce10c75243803091a9274eacc8ac0",
             serde_json::json!({}),
         )
         .await?;
     let profile = parse_profile(&result)?;
+    if state.session()?.confirm(&SystemVault, &identity).is_err() {
+        debug::log("Keychain unavailable. Session will last until quit.");
+        use tauri::Emitter;
+        let _ = window.emit("session-save-failed", ());
+    }
     debug::log(if profile.image.is_some() {
         "Profile loaded with avatar"
     } else {
@@ -275,19 +339,27 @@ mod profile_tests {
     use serde_json::json;
 
     #[test]
-    fn maps_only_display_fields_and_handles_missing_avatars() {
+    fn maps_profile_and_handles_missing_avatars() {
         let data = json!({"data":{"me":{"profile":{"name":" Alex ", "username":"other",
             "avatar":{"sources":[{"url":"https://i.scdn.co/a","width":50},{"url":"https://i.scdn.co/b","width":300}]}
         }}}});
         let profile = parse_profile(&data).unwrap();
         assert_eq!(
             serde_json::to_value(profile).unwrap(),
-            json!({"name":"Alex","image":"https://i.scdn.co/b"})
+            json!({"name":"Alex","image":"https://i.scdn.co/b","account":"other"})
         );
         let fallback =
             parse_profile(&json!({"data":{"me":{"profile":{"username":"name"}}}})).unwrap();
         assert_eq!(fallback.name, "name");
         assert!(fallback.image.is_none());
         assert!(parse_profile(&json!({})).is_err());
+    }
+
+    #[test]
+    fn never_uses_a_display_name_to_restore_an_account_queue() {
+        let mut data = json!({"data":{"me":{"profile":{"name":"Alex"}}}});
+        assert!(parse_profile(&data).unwrap().account.is_none());
+        data["data"]["me"]["profile"]["uri"] = json!("spotify:user:stable");
+        assert_eq!(parse_profile(&data).unwrap().account.as_deref(), Some("stable"));
     }
 }

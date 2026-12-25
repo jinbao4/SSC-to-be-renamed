@@ -7,6 +7,9 @@ export function watchWindow(onError: (error: unknown) => void) {
 	if (!desktop()) return;
 	const current = getCurrentWindow();
 	let disposed = false;
+	const warning = current.listen("session-save-failed", () => {
+		onError(new Error("SSC couldn’t save your session in Keychain. You may need to sign in next time."));
+	}).catch(onError);
 	const listener = current.onCloseRequested(async (event) => {
 		if (disposed || !preferences.values.minimizeOnClose) return;
 		try {
@@ -23,6 +26,7 @@ export function watchWindow(onError: (error: unknown) => void) {
 	}
 	return () => {
 		disposed = true;
+		void warning.then((stop) => stop?.());
 		void listener.then((stop) => stop?.());
 	};
 }

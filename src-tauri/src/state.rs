@@ -10,7 +10,7 @@ use crate::{
 
 /// Shared authentication, web-player and playback state.
 pub struct AppState {
-    pub identity: Mutex<Option<Identity>>,
+    session: Mutex<crate::session::Session>,
     pub web_player: Mutex<Option<WebviewWindow>>,
     pub now_playing: Mutex<Option<NowPlaying>>,
     pub playback_limit: crate::playback_limit::PlaybackLimit,
@@ -27,7 +27,7 @@ impl AppState {
 
     pub fn new(cooldown: Option<std::path::PathBuf>, config: Option<std::path::PathBuf>) -> Self {
         Self {
-            identity: Mutex::new(None),
+            session: Mutex::default(),
             web_player: Mutex::new(None),
             now_playing: Mutex::new(None),
             playback_limit: crate::playback_limit::PlaybackLimit::new(cooldown),
@@ -35,15 +35,24 @@ impl AppState {
         }
     }
 
-    pub fn identity(&self) -> Result<Identity> {
-        let identity = self
-            .identity
+    pub fn session(&self) -> Result<std::sync::MutexGuard<'_, crate::session::Session>> {
+        self.session
             .lock()
-            .map_err(|_| Error::Other("authentication state is unavailable".into()))?
-            .clone()
+            .map_err(|_| Error::Other("Authentication state is unavailable.".into()))
+    }
+
+    pub fn identity(&self) -> Result<Identity> {
+        self.session()?
+            .current
+            .as_ref()
             .filter(|identity| identity.usable())
-            .ok_or(Error::InvalidInput("sign in to Spotify first"))?;
-        Ok(identity)
+            .cloned()
+            .ok_or(Error::InvalidInput("Sign in to Spotify first."))
+    }
+
+    pub fn reject(&self, identity: &Identity) -> Result<()> {
+        self.session()?
+            .rejected(&crate::session::SystemVault, identity)
     }
 
     pub fn now_playing(&self) -> Result<Option<NowPlaying>> {
@@ -79,12 +88,17 @@ impl AppState {
         hash: &str,
         variables: serde_json::Value,
     ) -> Result<serde_json::Value> {
-        let identity = self.identity()?;
-        if identity.client_token.is_empty() {
-            return Err(Error::Other(
-                "Spotify has not supplied its client token yet; try again shortly".into(),
-            ));
-        }
+        self.pathfinder_as(&self.identity()?, operation, hash, variables)
+            .await
+    }
+
+    pub async fn pathfinder_as(
+        &self,
+        identity: &Identity,
+        operation: &str,
+        hash: &str,
+        variables: serde_json::Value,
+    ) -> Result<serde_json::Value> {
         let body = serde_json::json!({
             "variables": variables,
             "operationName": operation,
@@ -99,8 +113,8 @@ impl AppState {
         let response = self
             .http()?
             .post("https://api-partner.spotify.com/pathfinder/v2/query")
-            .bearer_auth(identity.access_token)
-            .header("client-token", identity.client_token)
+            .bearer_auth(&identity.access_token)
+            .header("client-token", &identity.client_token)
             .header("app-platform", "WebPlayer")
             .header("Accept", "application/json")
             .header("Referer", "https://open.spotify.com/")
@@ -116,10 +130,7 @@ impl AppState {
             .send()
             .await?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            *self
-                .identity
-                .lock()
-                .map_err(|_| Error::Other("authentication state is unavailable".into()))? = None;
+            self.reject(identity)?;
             return Err(Error::InvalidInput(
                 "Spotify session expired; sign in again",
             ));

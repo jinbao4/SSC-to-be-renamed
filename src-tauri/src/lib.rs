@@ -5,6 +5,7 @@ mod error;
 mod models;
 mod playback_limit;
 mod playlist;
+mod session;
 mod state;
 
 use commands::{catalog, library, lyrics, media};

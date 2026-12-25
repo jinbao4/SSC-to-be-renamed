@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Identity {
     pub access_token: String,
@@ -10,10 +10,16 @@ pub struct Identity {
 }
 
 impl Identity {
+    pub fn complete(&self) -> bool {
+        !self.anonymous
+            && !self.access_token.trim().is_empty()
+            && !self.client_token.trim().is_empty()
+            && self.access_token.len() <= 8192
+            && self.client_token.len() <= 8192
+    }
+
     pub fn usable(&self) -> bool {
-        !self.access_token.is_empty()
-            && !self.anonymous
-            && self.expires_at_ms > now_ms().saturating_add(30_000)
+        self.complete() && self.expires_at_ms > now_ms().saturating_add(30_000)
     }
 }
 
