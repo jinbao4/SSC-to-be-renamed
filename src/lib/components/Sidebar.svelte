@@ -28,7 +28,7 @@
 	</span>
 {/snippet}
 
-<nav aria-label="Your Library" class="bg-background mr-2 flex shrink-0 flex-col overflow-hidden rounded-xl transition-[width] duration-200 {slim ? 'w-19' : 'w-60'}">
+<nav aria-label="Your Library" data-part="library" class="bg-background mr-(--gap) flex shrink-0 flex-col overflow-hidden rounded-(--panel-radius) transition-[width] duration-200 {slim ? 'w-19' : 'w-60'}">
 	<div class="flex h-14 shrink-0 items-center {slim ? 'justify-center' : 'justify-between pr-2 pl-4'}">
 		<h2 class="flex items-center gap-2.5 text-sm font-semibold whitespace-nowrap">
 			<Library class="text-muted-foreground size-5" /><span class={slim ? "sr-only" : ""}>Your Library</span>
@@ -49,7 +49,10 @@
 				}} />
 			</label>
 			{#each localFiles.tracks as track, i (track.uri)}
-				<button class={row} title={track.title} onclick={() => player.playList("local", [...localFiles.tracks], i)}>
+				<button class={row} title={track.title} onclick={() => {
+					recents.source = null;
+					void player.playList("local", [...localFiles.tracks], i);
+				}}>
 					{@render item(null, track.title, track.artist, player.now?.track.uri === track.uri)}
 				</button>
 			{/each}

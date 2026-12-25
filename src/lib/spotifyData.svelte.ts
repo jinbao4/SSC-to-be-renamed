@@ -3,6 +3,7 @@ import {
 	spotifyProfile,
 	dailyMixes as fetchDailyMixes,
 	library as fetchLibrary,
+	playlistTracks,
 	recentlyPlayed as fetchRecentlyPlayed,
 } from "./api";
 import type { Playlist, Track } from "./types";
@@ -12,11 +13,14 @@ class SpotifyData {
 	library = $state<Playlist[]>([]);
 	recentlyPlayed = $state<Track[]>([]);
 	dailyMixes = $state<Playlist[]>([]);
+	/** Songs for Home, taken in turn from the first two Daily Mixes. */
+	songs = $state.raw<Track[]>([]);
 
 	mixesError = $state("");
 	libraryError = $state("");
 	loading = $state(false);
 	#request = 0;
+	#songsFrom = "";
 
 	clear() {
 		this.#request++;
@@ -25,6 +29,8 @@ class SpotifyData {
 		this.library = [];
 		this.recentlyPlayed = [];
 		this.dailyMixes = [];
+		this.songs = [];
+		this.#songsFrom = "";
 		this.mixesError = "";
 		this.libraryError = "";
 	}
@@ -52,6 +58,24 @@ class SpotifyData {
 		if (library.status === "fulfilled") this.library = library.value;
 		else this.libraryError = errorText(library.reason);
 		if (recent.status === "fulfilled") this.recentlyPlayed = recent.value;
+		await this.#loadSongs(request);
+	}
+
+	async #loadSongs(request: number) {
+		const mixes = this.dailyMixes.slice(0, 2);
+		const from = mixes.map((mix) => mix.uri).join();
+		if (from === this.#songsFrom) return;
+		const lists: Track[][] = [];
+		for (const mix of mixes) {
+			// Home is fine without these, so a mix that doesn't load is just left out.
+			const tracks = await playlistTracks(mix.uri).then((found) => found.tracks, () => []);
+			if (request !== this.#request) return;
+			lists.push(tracks);
+		}
+		const mixed = Array.from({ length: 12 }, (_, i) => lists.map((tracks) => tracks[i])).flat();
+		const seen = new Set<string>();
+		this.songs = mixed.filter((track) => track && !seen.has(track.uri) && seen.add(track.uri)).slice(0, 12);
+		if (this.songs.length) this.#songsFrom = from;
 	}
 }
 

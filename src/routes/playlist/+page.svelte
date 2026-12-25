@@ -9,6 +9,7 @@
 	import { Skeleton } from "$lib/components/ui/skeleton";
 	import { formatTime } from "$lib/lrc";
 	import { player } from "$lib/player.svelte";
+	import { recents } from "$lib/recents.svelte";
 	import type { Playlist, Track } from "$lib/types";
 
 	const uri = $derived(page.url.searchParams.get("uri") ?? "");
@@ -41,6 +42,7 @@
 		if (current && (index === undefined || selectedIndex === index)) {
 			player.send({ action: "toggle" });
 		} else {
+			recents.source = playlist;
 			void player.playList(uri, tracks, index);
 		}
 	}
