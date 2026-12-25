@@ -1,4 +1,5 @@
 import {
+	authStatus,
 	errorText,
 	fairplayCertificate,
 	fairplayLicense,
@@ -43,6 +44,7 @@ class Player {
 	now = $state<NowPlaying | null>(null);
 	error = $state<string | null>(null);
 	positionMs = $state(0);
+	signedIn = $state(false);
 
 	#audio?: WebKitAudio;
 	#track?: Track;
@@ -68,6 +70,7 @@ class Player {
 		this.#audio = audio;
 		const syncSpotify = async () => {
 			try {
+				this.signedIn = await authStatus();
 				this.#spotifyNow = await nowPlaying();
 				if (!this.#track) this.now = this.#spotifyNow;
 			} catch (error) {

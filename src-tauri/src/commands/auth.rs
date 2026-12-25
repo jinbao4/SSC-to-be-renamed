@@ -176,6 +176,13 @@ pub fn now_playing(state: State<'_, AppState>) -> Result<Option<NowPlaying>> {
     state.now_playing()
 }
 
+/// Whether SSC currently holds a usable Spotify identity. Returns a plain
+/// boolean only -- no token or account detail ever crosses to the frontend.
+#[tauri::command]
+pub fn auth_status(state: State<'_, AppState>) -> bool {
+    state.identity().is_ok()
+}
+
 fn ensure_spotify_auth_origin(window: &tauri::WebviewWindow) -> Result<()> {
     if window.label() != AUTH_WINDOW
         || window
