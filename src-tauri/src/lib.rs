@@ -14,6 +14,8 @@ pub fn run() {
             commands::auth::sign_in,
             commands::auth::sign_out,
             commands::auth::spotify_identity,
+            commands::auth::spotify_playback_update,
+            commands::auth::now_playing,
             media::resolve_media,
             media::fairplay_certificate,
             media::fairplay_license,

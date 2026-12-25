@@ -1,4 +1,10 @@
-import { errorText, fairplayCertificate, fairplayLicense, resolveMedia } from "./api";
+import {
+	errorText,
+	fairplayCertificate,
+	fairplayLicense,
+	nowPlaying,
+	resolveMedia,
+} from "./api";
 import type { NowPlaying, Track } from "./types";
 
 interface WebKitMediaSession extends EventTarget {
@@ -43,6 +49,7 @@ class Player {
 	#playlistUrl?: string;
 	#certificate?: Promise<number[]>;
 	#volume = 50;
+	#spotifyNow = $state<NowPlaying | null>(null);
 
 	start() {
 		if (typeof Audio === "undefined") return () => {};
@@ -59,7 +66,18 @@ class Player {
 			void this.#onNeedKey(audio, event as WebKitNeedKeyEvent);
 		});
 		this.#audio = audio;
+		const syncSpotify = async () => {
+			try {
+				this.#spotifyNow = await nowPlaying();
+				if (!this.#track) this.now = this.#spotifyNow;
+			} catch (error) {
+				this.error = errorText(error);
+			}
+		};
+		void syncSpotify();
+		const syncInterval = window.setInterval(() => void syncSpotify(), 1000);
 		return () => {
+			window.clearInterval(syncInterval);
 			audio.pause();
 			audio.removeAttribute("src");
 			audio.load();
@@ -120,7 +138,7 @@ class Player {
 
 	#publish(playing: boolean) {
 		if (!this.#track) {
-			this.now = null;
+			this.now = this.#spotifyNow;
 			return;
 		}
 		this.now = {

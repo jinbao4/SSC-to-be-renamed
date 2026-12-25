@@ -75,6 +75,48 @@ pub const CAPTURE_SCRIPT: &str = r#"
     return originalOpen.apply(this, arguments);
   };
 
+  const text = (selector) => document.querySelector(selector)?.textContent?.trim() || "";
+  const seconds = (value) => {
+    const parts = value.split(":").map(Number);
+    return parts.reduce((total, part) => total * 60 + (Number.isFinite(part) ? part : 0), 0);
+  };
+  const snapshot = () => {
+    const widget = document.querySelector('[data-testid="now-playing-widget"]');
+    const link = widget?.querySelector('a[href*="/track/"]');
+    const title = link?.textContent?.trim();
+    const id = link?.getAttribute("href")?.match(/\/track\/([A-Za-z0-9]+)/)?.[1];
+    if (!title || !id) {
+      invoke("spotify_playback_update", { stateUpdate: null });
+      return;
+    }
+    const artist = [...(widget?.querySelectorAll('a[href*="/artist/"]') || [])]
+      .map((node) => node.textContent?.trim()).filter(Boolean).join(", ");
+    const durationText = text('[data-testid="playback-duration"]');
+    const positionText = text('[data-testid="playback-position"]');
+    const pause = document.querySelector('[data-testid="control-button-playpause"]');
+    const volume = document.querySelector('input[data-testid="volume-bar"]');
+    const shuffle = document.querySelector('[data-testid="control-button-shuffle"]');
+    const repeat = document.querySelector('[data-testid="control-button-repeat"]');
+    invoke("spotify_playback_update", {
+      stateUpdate: {
+        track: {
+          uri: `spotify:track:${id}`,
+          title,
+          artist,
+          album: "",
+          durationMs: Math.round(seconds(durationText) * 1000),
+          artwork: widget?.querySelector("img")?.src || null
+        },
+        playing: (pause?.getAttribute("aria-label") || "").toLowerCase().includes("pause"),
+        positionMs: Math.round(seconds(positionText) * 1000),
+        volume: Math.round(Number(volume?.value || 50)),
+        shuffle: shuffle?.getAttribute("aria-pressed") === "true",
+        repeat: repeat?.getAttribute("aria-pressed") === "true"
+      }
+    });
+  };
+  setInterval(snapshot, 1000);
+  document.addEventListener("click", () => setTimeout(snapshot, 250));
 })();
 "#;
 
