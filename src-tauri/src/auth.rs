@@ -29,6 +29,18 @@ pub const CAPTURE_SCRIPT: &str = r#"
   if (window.__sscCaptureInstalled) return;
   window.__sscCaptureInstalled = true;
 
+  const invoke = (name, args) => {
+    const pending = window.__TAURI_INTERNALS__?.invoke(name, args);
+    if (!pending || typeof pending.then !== "function") {
+      console.error(`SSC auth: ${name} could not be sent to SSC`);
+      return Promise.resolve(false);
+    }
+    return pending.catch((error) => {
+      console.error(`SSC auth: ${name} failed`, error);
+      return false;
+    });
+  };
+
   const sendIdentity = (value) => {
     if (!value || !value.accessToken) return Promise.resolve(false);
     const identity = {
@@ -209,15 +221,21 @@ pub const CAPTURE_SCRIPT: &str = r#"
 
   const snapshot = () => {
     if (location.hostname !== "open.spotify.com") return;
-    const widget = document.querySelector('[data-testid="now-playing-widget"]');
-    const link = widget?.querySelector('a[href*="/track/"]');
+    const widget =
+      document.querySelector('[data-testid="now-playing-widget"]') ||
+      document.querySelector('[data-testid="now-playing-bar"]');
+    const link =
+      widget?.querySelector('a[href*="/track/"]') ||
+      document.querySelector('[data-testid="context-item-link"][href*="/track/"]');
     const title = link?.textContent?.trim();
     const id = link?.getAttribute("href")?.match(/\/track\/([A-Za-z0-9]+)/)?.[1];
+    window.__sscPlaybackTrackFound = Boolean(title && id);
     if (!title || !id) {
       invoke("spotify_playback_update", { stateUpdate: null });
       return;
     }
-    const artist = [...(widget?.querySelectorAll('a[href*="/artist/"]') || [])]
+    const info = widget || link.closest('[data-testid="context-item-link"]')?.parentElement?.parentElement;
+    const artist = [...(info?.querySelectorAll('a[href*="/artist/"]') || [])]
       .map((node) => node.textContent?.trim())
       .filter(Boolean)
       .join(", ");
@@ -236,7 +254,10 @@ pub const CAPTURE_SCRIPT: &str = r#"
           artist,
           album: "",
           durationMs: Math.round(seconds(durationText) * 1000),
-          artwork: widget?.querySelector("img")?.src || null,
+          artwork:
+            widget?.querySelector("img")?.src ||
+            document.querySelector('[data-testid="cover-art-image"]')?.src ||
+            null,
         },
         playing: (pause?.getAttribute("aria-label") || "")
           .toLowerCase()
