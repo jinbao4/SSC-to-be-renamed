@@ -156,8 +156,13 @@ impl PlaybackLimit {
             .map_err(|_| Error::Other("playback state is unavailable".into()))
     }
 
+    /// Only a wait that Spotify gave is enforced. SSC's own is advice for the listener.
     pub fn check(&self) -> Result<()> {
-        self.lock()?.check(SystemTime::now())
+        let wait = self.lock()?;
+        if wait.estimated {
+            return Ok(());
+        }
+        wait.check(SystemTime::now())
     }
 
     /// Hands the response back unless Spotify refused it.
@@ -218,7 +223,7 @@ impl PlaybackLimit {
             // Media lookups can still succeed while licenses are limited.
             if stage == Stage::License && status.is_success() {
                 let mut wait = self.lock()?;
-                if wait.failures > 0 && wait.check(now).is_ok() {
+                if wait.failures > 0 && (wait.estimated || wait.check(now).is_ok()) {
                     *wait = Wait::default();
                     if let Some(path) = &self.file {
                         let _ = std::fs::remove_file(path);
@@ -238,9 +243,9 @@ impl PlaybackLimit {
             wait.failures = wait.failures.saturating_add(1);
         }
         let supplied = retry.and_then(|value| retry_delay(value, now));
-        // The license limit seems to cover about the last half hour, and Spotify doesn't
-        // send a wait. Trying sooner is refused again, so start long.
-        let fallback = if wait.failures <= 1 { 900 } else { 1800 };
+        // Spotify doesn't usually say how long to wait. Suggest 30 seconds, then twice as
+        // long each time that turns out to be too short, up to 8 minutes.
+        let fallback = 30 << (wait.failures.clamp(1, 5) - 1);
         let delay = supplied.unwrap_or(Duration::from_secs(fallback));
         let until_ms = millis(now + delay);
         if until_ms > wait.until_ms {
@@ -308,17 +313,17 @@ mod tests {
     fn consecutive_refusals_back_off_until_a_license_succeeds() {
         let limit = PlaybackLimit::new(None);
         let mut now = SystemTime::now();
-        for seconds in [900, 1800, 1800] {
+        for seconds in [30, 60, 120, 240, 480, 480] {
             assert_eq!(limited(&limit, License, now, None), seconds);
             assert!(limit.lock().unwrap().estimated);
             now += Duration::from_secs(seconds + 1);
             limit.record(Media, StatusCode::OK, None, now).unwrap();
         }
         limit.record(License, StatusCode::OK, None, now).unwrap();
-        assert_eq!(limited(&limit, License, now, Some("invalid")), 900);
+        assert_eq!(limited(&limit, License, now, Some("invalid")), 30);
         assert_eq!(
-            limited(&limit, License, now + Duration::from_secs(2800), Some("0")),
-            900
+            limited(&limit, License, now + Duration::from_secs(1900), Some("0")),
+            30
         );
     }
 
@@ -387,7 +392,8 @@ mod tests {
         assert_eq!(block_on(fine.text()).unwrap(), "song");
         let refused = block_on(limit.observe(License, answer(429, "slow down")));
         assert!(matches!(refused, Err(Error::PlaybackLimited { .. })));
-        assert!(limit.check().is_err());
+        // SSC chose this wait, so the listener can still try.
+        assert!(limit.check().is_ok());
         let text = std::fs::read_to_string(dir.join("playback-calls.log")).unwrap();
         let lines: Vec<_> = text.lines().collect();
         assert_eq!(lines.len(), 3);
@@ -403,25 +409,14 @@ mod tests {
         let path = dir.join("wait.json");
         let open = || PlaybackLimit::new(Some(path.clone()));
         let now = SystemTime::now();
-        assert_eq!(limited(&open(), License, now, None), 900);
-        assert!(matches!(
-            open().check(),
-            Err(Error::PlaybackLimited {
-                estimated: true,
-                ..
-            })
-        ));
+        assert_eq!(limited(&open(), License, now, None), 30);
+        assert!(open().check().is_ok());
         assert_eq!(
-            limited(&open(), License, now + Duration::from_secs(1000), None),
-            1800
+            limited(&open(), License, now + Duration::from_secs(31), None),
+            60
         );
         open()
-            .record(
-                License,
-                StatusCode::OK,
-                None,
-                now + Duration::from_secs(2801),
-            )
+            .record(License, StatusCode::OK, None, now + Duration::from_secs(40))
             .unwrap();
         assert!(!path.exists());
         assert!(dir.join("playback-calls.log").exists());

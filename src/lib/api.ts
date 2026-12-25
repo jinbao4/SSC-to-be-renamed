@@ -52,11 +52,11 @@ export function errorText(e: unknown): string {
 		const { seconds, estimated } = message;
 		const retry = new Date(Date.now() + seconds * 1000);
 		if (estimated) {
-			const about = retry.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-			return `Too many songs were started, so Spotify is refusing new ones (429). It didn't say for how long. SSC's estimate is about ${about}.`;
+			const about = seconds < 90 ? `${Math.round(seconds)} seconds` : `${Math.round(seconds / 60)} minutes`;
+			return `Spotify refused this song (429) without saying why. It's best to wait about ${about}, but you can press Play to try now.`;
 		}
 		const when = seconds >= 86400 ? retry.toLocaleString() : retry.toLocaleTimeString();
-		return `Spotify limited playback (429). SSC will accept another attempt at ${when}.`;
+		return `Spotify asked SSC to wait until ${when} before starting another song (429).`;
 	}
 	return kind === "not_implemented" ? `${message} isn't written yet` : message;
 }

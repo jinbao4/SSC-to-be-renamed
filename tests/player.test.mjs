@@ -513,12 +513,58 @@ test("a song ending moves on without the skip pause", () =>
 		expect(counts.pauses).toBeUndefined();
 	}));
 
-test("a 429 says when its wait is only an estimate", async () => {
+test("a 429 suggests a wait unless Spotify gave one", async () => {
 	const { errorText } = await import("../src/lib/api.ts");
 	const text = (estimated) => errorText({ kind: "playback_limited", message: { seconds: 900, estimated } });
-	expect(text(true)).toContain("estimate");
-	expect(text(false)).not.toContain("estimate");
+	expect(text(true)).toContain("about 15 minutes, but you can press Play");
+	expect(text(false)).toContain("asked SSC to wait until");
 });
+
+test("a suggested wait never stops the user from trying", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const ipc = window.__TAURI_INTERNALS__;
+		const invoke = ipc.invoke;
+		let refuse = true;
+		ipc.invoke = async (command, args) => {
+			const answer = await invoke(command, args);
+			if (command === "resolve_media" && refuse) {
+				throw { kind: "playback_limited", message: { seconds: 30, estimated: true } };
+			}
+			return answer;
+		};
+		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
+		expect(player.autoResume).toBe(true);
+		expect(player.canTryNow).toBe(true);
+		expect(player.error).toContain("30 seconds");
+		// Nothing is asked for until the user does.
+		counts.tick();
+		await Bun.sleep(0);
+		expect(attempts()).toBe(1);
+		await player.tryNow();
+		expect(attempts()).toBe(2);
+		expect(player.canTryNow).toBe(true);
+		// Another song can be tried too, and so can this one after cancelling.
+		await player.step(1);
+		expect(attempts()).toBe(3);
+		expect(player.now.track.uri).toBe("B");
+		player.send({ action: "toggle" });
+		expect(player.autoResume).toBe(false);
+		refuse = false;
+		player.send({ action: "toggle" });
+		await Bun.sleep(0);
+		expect(attempts()).toBe(4);
+		expect(player.canTryNow).toBe(false);
+		expect(player.error).toBeNull();
+	}));
+
+test("a wait that Spotify gave is still kept", () =>
+	withPlayer(async (player, audio, session, attempts) => {
+		await player.play({ uri: "limited" });
+		expect(player.autoResume).toBe(true);
+		expect(player.canTryNow).toBe(false);
+		await player.tryNow();
+		expect(attempts()).toBe(1);
+	}));
 
 test("signing out cancels a pending resume", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {

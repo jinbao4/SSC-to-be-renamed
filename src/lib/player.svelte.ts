@@ -212,7 +212,7 @@ class Player {
 	#sessionAssets = new Set<string>();
 	#failed = $state(false);
 	#retryAt = 0;
-	#estimated = false;
+	#estimated = $state(false);
 	#lastSkip = -Infinity;
 	#remainingWait = $state(0);
 	#waiting = $state<"auto" | "paused" | null>(null);
@@ -222,9 +222,18 @@ class Player {
 
 	get retrySeconds() { return this.#waiting ? this.#remainingWait : 0; }
 	get autoResume() { return this.#waiting === "auto"; }
+	/** SSC only suggests this wait, so the user can try again before it ends. */
+	get canTryNow() { return this.#waiting !== null && this.#estimated && this.#remainingWait > 0; }
 
-	// Rust enforces the cooldown across restarts. Check it here too, before
-	// changing the queue, pausing a loaded song or preparing another track.
+	tryNow() {
+		if (!this.canTryNow) return;
+		this.#automaticAttempts = 0;
+		return this.#playCurrent();
+	}
+
+	// Rust enforces a wait that Spotify gave, even across restarts. Check it here
+	// too, before changing the queue or pausing a loaded song. A wait that SSC
+	// estimated only holds off automatic attempts and early lookups.
 	#rememberLimit(error: unknown) {
 		const reason = toAppError(error);
 		if (reason.kind !== "playback_limited") return;
@@ -247,8 +256,9 @@ class Player {
 		}
 		this.#rememberLimit(error);
 		this.#waiting = this.#pausedByUser || this.#automaticAttempts >= 3 ? "paused" : "auto";
-		const message = this.autoResume ? "Playback will resume automatically." : "Press Play after the wait.";
-		this.#fail(`${errorText(error)} ${message}`, true);
+		const message = this.#estimated ? (this.autoResume ? " SSC will also try again by itself." : "")
+			: this.autoResume ? " Playback will resume automatically." : " Press Play after the wait.";
+		this.#fail(errorText(error) + message, true);
 	}
 
 	#seekOnMetadata = () => {
@@ -260,10 +270,10 @@ class Player {
 	};
 
 	#blocked(track: Track) {
-		if (this.autoResume || isLocal(track.uri) || this.#isKept(track.uri) || Date.now() >= this.#retryAt) return false;
+		if (this.#estimated || this.autoResume || isLocal(track.uri) || this.#isKept(track.uri) || Date.now() >= this.#retryAt) return false;
 		if (!this.#failed && this.#track?.uri === track.uri && this.#audio?.src && !this.#audio.error) return false;
 		this.error = errorText({ kind: "playback_limited", message: {
-			seconds: (this.#retryAt - Date.now()) / 1000, estimated: this.#estimated,
+			seconds: (this.#retryAt - Date.now()) / 1000, estimated: false,
 		} });
 		return true;
 	}
@@ -663,7 +673,7 @@ class Player {
 		if (!restoring) this.#automaticAttempts = 0;
 		// Picking a different song during the countdown replaces the pending
 		// selection. It must not make another request or inherit the old seek.
-		if (this.autoResume && Date.now() < this.#retryAt && !isLocal(track.uri) && !this.#isKept(track.uri)) {
+		if (this.autoResume && !this.#estimated && Date.now() < this.#retryAt && !isLocal(track.uri) && !this.#isKept(track.uri)) {
 			this.#track = track;
 			if (!restoring) this.positionMs = 0;
 			this.#publish(false);
@@ -738,6 +748,7 @@ class Player {
 			this.#publish(false);
 			await this.#audio.play();
 			if (request === this.#request && !this.#failed) {
+				if (this.#estimated) this.#retryAt = 0;
 				this.#played(track);
 				if (import.meta.env?.DEV && import.meta.env.MODE !== "test") {
 					console.debug("SSC playback startup", {
@@ -779,7 +790,7 @@ class Player {
 				if (this.autoResume) {
 					this.#waiting = "paused";
 					this.error = null;
-				} else if (Date.now() < this.#retryAt) {
+				} else if (Date.now() < this.#retryAt && !this.#estimated) {
 					this.#waiting = "auto";
 				} else void this.#playCurrent();
 				return;

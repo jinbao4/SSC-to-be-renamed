@@ -30,7 +30,8 @@
 	const off = $derived(!now);
 	const retry = $derived(player.retrySeconds ? formatTime(player.retrySeconds * 1000) : "");
 	const playLabel = $derived(
-		player.autoResume ? `Cancel automatic resume in ${retry}`
+		player.canTryNow ? (player.autoResume ? `Try now. SSC tries again in ${retry}` : `Try now. Best to wait ${retry}`)
+			: player.autoResume ? `Cancel automatic resume in ${retry}`
 			: retry ? `Resume automatically in ${retry}`
 			: player.buffering ? "Pause while buffering" : now?.playing ? "Pause" : "Play",
 	);
@@ -88,11 +89,11 @@
 				label={playLabel}
 				variant="default"
 				disabled={off}
-				class="bg-foreground text-background hover:bg-foreground mx-1 h-9 hover:scale-105 {retry ? 'w-auto min-w-14 px-2 text-xs tabular-nums' : 'w-9'}"
-				onclick={() => player.send({ action: "toggle" })}
+				class="bg-foreground text-background hover:bg-foreground mx-1 h-9 hover:scale-105 {retry ? 'w-auto min-w-14 gap-1.5 px-2.5 text-xs tabular-nums' : 'w-9'}"
+				onclick={() => player.canTryNow ? player.tryNow() : player.send({ action: "toggle" })}
 			>
 				{#if retry}
-					{#if player.autoResume}<Pause class="size-4 fill-current" />
+					{#if player.autoResume && !player.canTryNow}<Pause class="size-4 fill-current" />
 					{:else}<Play class="size-4 fill-current" />{/if}
 					{retry}
 				{:else if player.buffering}<LoaderCircle class="size-5 animate-spin" />

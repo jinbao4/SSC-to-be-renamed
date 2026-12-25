@@ -10,8 +10,8 @@ pub enum Error {
     NotImplemented(&'static str),
     InvalidInput(&'static str),
     TrackUnavailable(&'static str),
-    /// Seconds until SSC will accept another playback request.
-    /// `estimated` is set when Spotify gave no wait and SSC chose one.
+    /// Seconds until another playback request is worth making.
+    /// `estimated` is set when Spotify gave no wait and SSC suggests one.
     PlaybackLimited {
         seconds: u64,
         estimated: bool,
