@@ -15,6 +15,7 @@
       "allow-auth-status",
       "allow-player-control",
       "allow-play-uri",
+      "allow-resolve-media",
       "allow-get-lyrics",
       "allow-search"
     ]
