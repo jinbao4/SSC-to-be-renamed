@@ -448,6 +448,19 @@ test("the queue comes back paused after a restart, for the same account only", a
 	}
 });
 
+test("gives the exact place in the song for lyrics", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		expect(player.playheadMs()).toBeNull();
+		await player.playList("mix", [{ uri: "A" }]);
+		const { audio: playing } = await listenTo(counts, session);
+		playing.readyState = 4;
+		playing.currentTime = 12.345;
+		// No event has fired since, so positionMs is behind.
+		expect(player.playheadMs()).toBeCloseTo(12_345);
+		playing.seeking = true;
+		expect(player.playheadMs()).toBeNull();
+	}));
+
 test("a single skip loads without a pause", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
 		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);

@@ -32,25 +32,75 @@ export function formatTime(ms: number): string {
 	return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-/** Milliseconds each character of a line takes to sing, at no slower than an easy pace. */
-export function singingPace(line: LyricLine, nextMs: number): number {
-	const total = line.text.split(/\s+/).filter(Boolean).join(" ").length + 1;
-	return Math.min((nextMs - line.timeMs) * 0.9, 500 + total * 110) / total;
+export interface LyricWord {
+	text: string;
+	/** Sung behind the main voice. Lyrics put these words in brackets. */
+	backing: boolean;
+	startMs: number;
+	ms: number;
+}
+
+// A usual time for one short syllable, for when a song has too few lines to tell.
+const BEAT_MS = 230;
+// Singers breathe before the next line, so its words end a little early.
+const BREATH = 0.86;
+
+/** How long a word takes to sing compared with one short syllable, and how much of that is stretching. */
+function weigh(word: string) {
+	const letters = word.match(/\p{L}/gu)?.length ?? 0;
+	const spoken = word.toLowerCase().replace(/(\p{L})\1{2,}/gu, "$1");
+	const vowels = spoken.match(/[aeiouyà-æè-ïò-öù-ý]+/g)?.length ?? 0;
+	const silent = vowels > 1 && /[^aeiouyl]e\W*$/.test(spoken) ? 1 : 0;
+	const syllables = Math.max(1, vowels ? vowels - silent : letters / 3);
+	// "ohhhh", "yeaaah", "go-o-o" and "stay~" are written the way they're sung.
+	let stretch = 0;
+	for (const [run] of word.matchAll(/(\p{L})\1{2,}/gu)) stretch += (run.length - 1) * 0.6;
+	stretch += (word.match(/-\p{L}(?=-|\W*$)/gu)?.length ?? 0) * 0.6;
+	if (/[~…-]\W*$/.test(word)) stretch += 1;
+	return { weight: syllables + Math.min(stretch, 5) + (/[,.!?;:]$/.test(word) ? 0.3 : 0), stretch };
 }
 
 /**
- * How many of a line's words have been sung. LRC only times whole lines, so words are
- * spread over the line by length.
+ * How fast this song is sung, as milliseconds for one short syllable. Lines that run
+ * straight into the next one show it best, so it's taken from the quicker lines.
  */
-export function sungWords(line: LyricLine, nextMs: number, positionMs: number): number {
-	const words = line.text.split(/\s+/).filter(Boolean);
-	const reached = (positionMs - line.timeMs) / singingPace(line, nextMs);
-	let start = 0;
-	let sung = 0;
-	for (const word of words) {
-		if (start > reached) break;
-		sung++;
-		start += word.length + 1;
-	}
-	return sung;
+export function singingPace(lines: LyricLine[]): number {
+	const paces = lines.slice(0, -1).flatMap((line, i) => {
+		const weight = line.text.split(/\s+/).filter(Boolean).reduce((sum, word) => sum + weigh(word).weight, 0);
+		return weight >= 3 ? [((lines[i + 1].timeMs - line.timeMs) * BREATH) / weight] : [];
+	}).sort((a, b) => a - b);
+	if (paces.length < 4) return BEAT_MS;
+	return Math.min(380, Math.max(90, paces[Math.floor(paces.length * 0.35)]));
+}
+
+/**
+ * Times each word of a line. LRC only times whole lines, so this is an estimate: longer and
+ * stretched words take longer. The line keeps to the song's pace and always ends before the
+ * next one. Only time left over is used to hold a word.
+ */
+export function timeWords(line: LyricLine, nextMs: number, beatMs = BEAT_MS): LyricWord[] {
+	let depth = 0;
+	const words = line.text.split(/\s+/).filter(Boolean).map((raw) => {
+		const opens = raw.match(/[(（]/g)?.length ?? 0;
+		const closes = raw.match(/[)）]/g)?.length ?? 0;
+		const backing = depth > 0 || /^\W*[(（]/.test(raw);
+		depth = Math.max(0, depth + opens - closes);
+		return { text: backing ? raw.replace(/[()（）]/g, "") : raw, backing, ...weigh(raw) };
+	}).filter((word) => word.text);
+	if (!words.length) return [];
+
+	const total = words.reduce((sum, word) => sum + word.weight, 0);
+	const room = Math.max(0, (nextMs - line.timeMs) * BREATH);
+	const sung = Math.min(room, total * beatMs);
+	const stretched = words.reduce((best, word) => (word.stretch > best.stretch ? word : best));
+	const held = stretched.stretch ? stretched : (words.findLast((word) => !word.backing) ?? words[words.length - 1]);
+	const hold = Math.min((room - sung) * 0.6, held.stretch ? 2500 : 900);
+
+	let startMs = line.timeMs;
+	return words.map((word) => {
+		const ms = (word.weight / total) * sung + (word === held ? hold : 0);
+		const timed = { text: word.text, backing: word.backing, startMs, ms };
+		startMs += ms;
+		return timed;
+	});
 }

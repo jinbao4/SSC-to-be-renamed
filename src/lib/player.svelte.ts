@@ -395,6 +395,13 @@ class Player {
 		audio[listen]("stalled", this.#stall);
 	}
 
+	/** Where the song is right now. `positionMs` only updates a few times a second. */
+	playheadMs(): number | null {
+		const audio = this.#audio;
+		if (!this.#track || !audio || audio.readyState === 0 || audio.seeking || this.#restoreSeek) return null;
+		return audio.currentTime * 1000;
+	}
+
 	start() {
 		if (typeof Audio === "undefined") return () => {};
 		let live = true;

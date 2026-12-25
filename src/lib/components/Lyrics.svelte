@@ -21,7 +21,7 @@
 	import { onDestroy, untrack } from "svelte";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { errorText } from "$lib/api";
-	import { activeLine, parseLrc, singingPace, sungWords } from "$lib/lrc";
+	import { activeLine, parseLrc, singingPace, timeWords, type LyricWord } from "$lib/lrc";
 	import { player } from "$lib/player.svelte";
 	import { cn } from "$lib/utils";
 
@@ -40,7 +40,8 @@
 
 	const uri = $derived(player.now?.track.uri);
 	const lines = $derived(lyrics?.synced ? parseLrc(lyrics.synced) : []);
-	const pace = $derived(lines[active] ? singingPace(lines[active], lines[active + 1]?.timeMs ?? Infinity) : 0);
+	const pace = $derived(singingPace(lines));
+	const words = $derived(lines.map((line, i) => timeWords(line, lines[i + 1]?.timeMs ?? Infinity, pace)));
 
 	$effect(() => {
 		const track = uri ? untrack(() => player.now?.track) : undefined;
@@ -56,17 +57,19 @@
 		return () => (current = false);
 	});
 
-	// The player reports its position a few times a second; count on from there in between.
+	// Derived, so other changes to the player don't restart the count below.
+	const playing = $derived(!!player.now?.playing && !player.buffering);
+
+	// Follow the audio itself. Without it, count on from the last position the player gave.
 	$effect(() => {
 		const position = player.positionMs;
-		const playing = player.now?.playing && !player.buffering;
 		const since = performance.now();
 		let frame = 0;
 		function tick() {
-			const now = position + (playing ? performance.now() - since : 0);
+			const now = player.playheadMs() ?? position + (playing ? performance.now() - since : 0);
 			const index = activeLine(lines, now);
 			active = index;
-			sung = index < 0 ? 0 : sungWords(lines[index], lines[index + 1]?.timeMs ?? Infinity, now);
+			sung = index < 0 ? 0 : words[index].filter((word) => word.startMs <= now).length;
 			if (playing) frame = requestAnimationFrame(tick);
 		}
 		if (lines.length) tick();
@@ -89,6 +92,8 @@
 	}
 	onDestroy(() => clearTimeout(timer));
 
+	const grow = "block scale-90 transition-[scale] duration-600 ease-[cubic-bezier(0.2,0.9,0.3,1)] group-aria-[current=true]:scale-100";
+
 	function look(index: number) {
 		if (index === active) return "";
 		if (browsing) return "opacity:.7";
@@ -98,6 +103,19 @@
 		return `opacity:${Math.max(0.22, 0.6 - away * 0.1)};filter:blur(${Math.min((away - 1) * 0.7, 2.5)}px)`;
 	}
 </script>
+
+{#snippet word(i: number, w: number, { text, ms }: LyricWord)}
+	<span
+		class={["lyric-word", { sung: i < active || (i === active && w < sung), now: i === active && w === sung - 1, held: ms > 750 }]}
+		style:--sweep={i === active ? `${Math.round(ms)}ms` : undefined}>{text}</span
+	>{" "}
+{/snippet}
+
+{#snippet voice(i: number, backing: boolean)}
+	{#each words[i] as item, w (w)}
+		{#if item.backing === backing}{@render word(i, w, item)}{/if}
+	{/each}
+{/snippet}
 
 {#if lines.length}
 	<div
@@ -123,15 +141,18 @@
 					browsing = false;
 					player.send({ action: "seek", value: line.timeMs });
 				}}
-				class="focus-visible:ring-ring/50 shrink-0 origin-left scale-90 rounded-md text-left transition-[opacity,filter,scale] duration-600 ease-[cubic-bezier(0.2,0.9,0.3,1)] outline-none last:mb-[60%] hover:opacity-100! hover:blur-none! focus-visible:ring-3 aria-[current=true]:scale-100"
+				class="group focus-visible:ring-ring/50 w-full shrink-0 rounded-md text-left transition-[opacity,filter] duration-600 outline-none last:mb-[60%] hover:opacity-100! hover:blur-none! focus-visible:ring-3"
 			>
-				{#if line.text}
-					{#each line.text.split(/\s+/) as word, w (w)}
-						<span
-							class={["lyric-word", { sung: i < active || (i === active && w < sung), now: i === active && w === sung - 1 }]}
-							style:--sweep={i === active ? `${Math.round((word.length + 1) * pace)}ms` : undefined}>{word}</span
-						>{" "}
-					{/each}
+				{#if words[i].length}
+					{#if words[i].some((word) => !word.backing)}
+						<span class="{grow} origin-left">{@render voice(i, false)}</span>
+					{/if}
+					{#if words[i].some((word) => word.backing)}
+						<!-- Voices behind the singer go smaller, on the other side. -->
+						<span class="{grow} mt-[0.2em] origin-right pl-[20%] text-right text-[0.68em] font-bold opacity-80">
+							<span class="sr-only">Background: </span>{@render voice(i, true)}
+						</span>
+					{/if}
 				{:else}
 					<span class="sr-only">Instrumental</span>
 					<span aria-hidden="true" class="flex h-[1em] items-center gap-[0.25em]">
@@ -184,5 +205,11 @@
 		scale: 1.04;
 		filter: drop-shadow(0 0 0.45em color-mix(in oklab, var(--foreground) 70%, transparent));
 		transition-duration: var(--sweep, 300ms), 250ms, 250ms, 250ms;
+	}
+	/* A long word keeps swelling for as long as it's sung. */
+	[aria-current="true"] .lyric-word.now.held {
+		scale: 1.09;
+		filter: drop-shadow(0 0 0.6em color-mix(in oklab, var(--foreground) 85%, transparent));
+		transition-duration: var(--sweep), 400ms, var(--sweep), var(--sweep);
 	}
 </style>

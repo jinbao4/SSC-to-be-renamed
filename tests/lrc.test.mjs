@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeLine, formatTime, parseLrc, singingPace, sungWords } from "../src/lib/lrc.ts";
+import { activeLine, formatTime, parseLrc, singingPace, timeWords } from "../src/lib/lrc.ts";
 
 test("parses, sorts and repeats timed lines", () => {
 	assert.deepEqual(parseLrc("[ar:Someone]\n[00:12.50]two\n[00:01.2][01:00.123]one\n"), [
@@ -22,13 +22,47 @@ test("formats time", () => {
 	assert.equal(formatTime(-5), "0:00");
 });
 
-test("lights up words across a line", () => {
-	const line = { timeMs: 1000, text: "one two three" };
-	assert.equal(sungWords(line, 3000, 1000), 1);
-	assert.equal(sungWords(line, 3000, 1900), 2);
-	assert.equal(sungWords(line, 3000, 3000), 3);
-	assert.equal(Math.round(singingPace(line, 3000) * (line.text.length + 1)), 1800);
-	// A long gap after the line doesn't slow the words down.
-	assert.equal(sungWords(line, Infinity, 3100), 3);
-	assert.equal(sungWords({ timeMs: 0, text: "" }, 5000, 100), 0);
+const at = (line, next) => timeWords({ timeMs: 1000, text: line }, next);
+const longest = (words) => words.reduce((a, b) => (b.ms > a.ms ? b : a)).text;
+
+test("spreads a line's words over its time", () => {
+	const words = at("one two three", 3000);
+	assert.deepEqual(words.map((word) => word.text), ["one", "two", "three"]);
+	assert.equal(words[0].startMs, 1000);
+	const last = words.at(-1);
+	assert.ok(words[1].startMs > 1000 && last.startMs > words[1].startMs && last.startMs + last.ms <= 2801);
+	// A long gap after the line doesn't slow the words down for ever.
+	assert.ok(at("one two three", Infinity).every((word) => word.ms < 2000));
+	assert.deepEqual(at("", 5000), []);
+});
+
+test("keeps to the song's own pace, and never runs into the next line", () => {
+	const song = (gap) => Array.from({ length: 9 }, (_, i) => ({ timeMs: i * gap, text: "one two three four five six" }));
+	const [fast, slow] = [singingPace(song(1000)), singingPace(song(2400))];
+	assert.ok(fast < slow);
+	// The same words before a long break start as they did in the rest of the song.
+	const usual = timeWords(song(1000)[1], 2000, fast);
+	const before = timeWords(song(1000)[1], 9000, fast);
+	assert.deepEqual(before.map((word) => Math.round(word.startMs)), usual.map((word) => Math.round(word.startMs)));
+	for (const next of [1200, 1500, 2500, 4000, 9000]) {
+		const end = timeWords(song(1000)[1], next, slow).at(-1);
+		assert.ok(end.startMs + end.ms <= next);
+	}
+	assert.equal(singingPace([]), singingPace(song(1000).slice(0, 3)));
+});
+
+test("holds long and stretched words", () => {
+	assert.equal(longest(at("my imagination ran", 2500)), "imagination");
+	assert.equal(longest(at("ohhhhh I love you", 6000)), "ohhhhh");
+	assert.equal(longest(at("I will always sta-a-ay here", 6000)), "sta-a-ay");
+	// With nothing stretched, the last word is held into the quiet.
+	assert.equal(longest(at("take me to the sea", 6000)), "sea");
+});
+
+test("tells background voices from the main one", () => {
+	const voices = (text) => at(text, 5000).map((word) => `${word.backing ? "-" : ""}${word.text}`).join(" ");
+	assert.equal(voices("Call me (call me now) tonight"), "Call me -call -me -now tonight");
+	assert.equal(voices("(Breaking it off)"), "-Breaking -it -off");
+	assert.equal(voices("(ooh"), "-ooh");
+	assert.equal(voices("friend(s) again"), "friend(s) again");
 });
