@@ -2,7 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { desktop, loginStart } from "./api";
 import { preferences } from "./preferences.svelte";
 
-// Only the main SSC window installs this listener. Account windows still close normally.
+// Only the main Marble window installs this listener. Account windows still close normally.
 export function watchWindow(onError: (error: unknown) => void) {
 	if (!desktop()) return;
 	const current = getCurrentWindow();

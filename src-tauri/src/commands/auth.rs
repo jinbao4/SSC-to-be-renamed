@@ -138,7 +138,7 @@ pub fn spotify_identity(
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(500));
             if let Err(error) = window.close() {
-                eprintln!("SSC auth: could not close Spotify window: {error}");
+                eprintln!("Marble auth: could not close Spotify window: {error}");
             }
         });
     }
@@ -176,7 +176,7 @@ pub fn now_playing(state: State<'_, AppState>) -> Result<Option<NowPlaying>> {
     state.now_playing()
 }
 
-/// Whether SSC currently holds a usable Spotify identity. Returns a plain
+/// Whether Marble currently holds a usable Spotify identity. Returns a plain
 /// boolean only -- no token or account detail ever crosses to the frontend.
 #[tauri::command]
 pub fn auth_status(state: State<'_, AppState>) -> bool {
@@ -249,7 +249,7 @@ pub async fn spotify_profile(state: State<'_, AppState>) -> Result<Profile> {
     Ok(profile)
 }
 
-// Spotify manages account changes in its own window, without SSC's sign-in scripts or commands.
+// Spotify manages account changes in its own window, without Marble's sign-in scripts or commands.
 #[tauri::command]
 pub async fn open_spotify_account(app: AppHandle) -> Result<()> {
     if let Some(window) = app.get_webview_window("spotify-account") {

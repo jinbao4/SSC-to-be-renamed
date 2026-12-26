@@ -1,17 +1,17 @@
 <div align="center">
 
-<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&height=150&color=0:0b3d24,100:1ed760&text=Meet%20SSC&fontColor=ffffff&fontSize=48&fontAlignY=36&desc=to%20be%20renamed&descSize=18&descAlignY=58" alt="Meet SSC (to be renamed)">
+<img width="100%" src="https://capsule-render.vercel.app/api?type=waving&height=150&color=0:0b3d24,100:1ed760&text=Meet%20Marble&fontColor=ffffff&fontSize=48&fontAlignY=36" alt="Meet Marble">
 
 A standalone Spotify client built with Rust and Tauri and Svelte.
 
 ![Status](https://img.shields.io/badge/status-in%20progress-1ed760?style=flat-square&labelColor=121212)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-1ed760?style=flat-square&logo=apple&logoColor=white&labelColor=121212)
-![Last commit](https://img.shields.io/github/last-commit/jinbao4/SSC-to-be-renamed/macos?style=flat-square&color=1ed760&labelColor=121212)
+![Last commit](https://img.shields.io/github/last-commit/jinbao4/Marble/macos?style=flat-square&color=1ed760&labelColor=121212)
 
 </div>
 
 > [!IMPORTANT]
-> SSC is unofficial and has no connection to Spotify. It uses the private endpoints behind Spotify's web player. That likely goes against their Terms of Service. It can break at any time and your account could be restricted. Use it at your own risk.
+> Marble is unofficial and has no connection to Spotify. It uses the private endpoints behind Spotify's web player. That likely goes against their Terms of Service. It can break at any time and your account could be restricted. Use it at your own risk.
 
 ## What works
 
@@ -23,7 +23,7 @@ A standalone Spotify client built with Rust and Tauri and Svelte.
 
 ## Hopes and dreams
 
-- [ ] A real name
+- [x] A real name
 - [ ] Artist and album pages
 - [ ] A queue
 - [ ] Liked Songs
@@ -37,8 +37,8 @@ A standalone Spotify client built with Rust and Tauri and Svelte.
 You need a Mac with macOS 14 or newer. You also need [Bun](https://bun.sh) and [Rust](https://rustup.rs).
 
 ```sh
-git clone -b macos https://github.com/jinbao4/SSC-to-be-renamed.git
-cd SSC-to-be-renamed
+git clone -b macos https://github.com/jinbao4/Marble.git
+cd Marble
 bun install --frozen-lockfile
 bun run tauri dev
 ```
@@ -50,7 +50,7 @@ bun run tauri dev
 
 ## Made with AI
 
-Some parts of SSC are made with AI. That includes some of the code and the design and this README.
+Some parts of Marble are made with AI. That includes some of the code and the design and this README.
 
 We fully accept that and we're not hiding it. The ideas and the decisions are ours. AI helps us build them faster.
 
@@ -61,7 +61,7 @@ It also gets things wrong sometimes. If something looks off then open an issue. 
 <details>
 <summary>Do I need Spotify Premium?</summary>
 
-No. SSC is being built and tested on a free account.
+No. Marble is being built and tested on a free account.
 </details>
 
 <details>
@@ -71,7 +71,7 @@ It could be restricted. Spotify doesn't allow unofficial clients.
 </details>
 
 <details>
-<summary>Does SSC see my password?</summary>
+<summary>Does Marble see my password?</summary>
 
 No. You sign in on Spotify's own page inside the app.
 </details>
@@ -79,7 +79,7 @@ No. You sign in on Spotify's own page inside the app.
 <details>
 <summary>Why did my song stop with a 429?</summary>
 
-Spotify limits how often songs can start. Wait for the time SSC shows and try again.
+Spotify limits how often songs can start. Wait for the time Marble shows and try again.
 </details>
 
 <details>
@@ -89,9 +89,9 @@ No. It's a separate app that borrows Spicetify's theme colours.
 </details>
 
 <details>
-<summary>Why is it called SSC?</summary>
+<summary>Why is it called Marble?</summary>
 
-It's a placeholder until it gets a real name.
+The colours swirl and change with every album cover, like marble.
 </details>
 
 ## Helping out

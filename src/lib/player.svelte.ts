@@ -408,7 +408,7 @@ class Player {
 			if (request === this.#request && !this.#failed) {
 				if (preferences.values.saveRecents && !preferences.privateSession) recents.add(track);
 				if (import.meta.env?.DEV && import.meta.env.MODE !== "test") {
-					console.debug("SSC playback startup", {
+					console.debug("Marble playback startup", {
 						prepared,
 						lookupMs: Math.round(resolved - started),
 						webKitMs: Math.round(performance.now() - resolved),

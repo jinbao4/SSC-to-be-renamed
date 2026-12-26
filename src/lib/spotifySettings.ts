@@ -12,11 +12,11 @@ export type Setting = {
 export const spotifySettings: { title: string; settings: Setting[] }[] = [
 	{
 		title: "Language",
-		settings: [{ label: "App language", detail: "SSC is currently available in English.", value: "English" }],
+		settings: [{ label: "App language", detail: "Marble is currently available in English.", value: "English" }],
 	},
 	{
 		title: "Explicit content",
-		settings: [{ label: "Hide explicit search results", detail: "Leave out songs marked E when you search in SSC.", preference: "hideExplicitSearch" }],
+		settings: [{ label: "Hide explicit search results", detail: "Leave out songs marked E when you search in Marble.", preference: "hideExplicitSearch" }],
 	},
 	{
 		title: "Audio quality",
@@ -38,14 +38,14 @@ export const spotifySettings: { title: string; settings: Setting[] }[] = [
 		settings: [
 			{ label: "Show the now-playing panel when a song starts", preference: "openNowPlaying" },
 			{ label: "Show Daily Mixes on Home", preference: "showMixes" },
-			{ label: "Show media key overlay", detail: "Show a note in SSC when you use a media key.", preference: "mediaOverlay" },
+			{ label: "Show media key overlay", detail: "Show a note in Marble when you use a media key.", preference: "mediaOverlay" },
 			{ label: "Friend Activity and Canvas", detail: "These features are available in the Spotify app.", action: "spotify" },
 		],
 	},
 	{
 		title: "Social",
 		settings: [
-			{ label: "Private session in SSC", detail: "Stop saving songs to local history until you sign out or quit. Spotify sharing settings stay unchanged.", action: "private" },
+			{ label: "Private session in Marble", detail: "Stop saving songs to local history until you sign out or quit. Spotify sharing settings stay unchanged.", action: "private" },
 			{ label: "Spotify privacy and sharing", detail: "In Spotify’s Social settings, manage private sessions, listening activity, recently played artists and public playlists.", action: "spotify" },
 		],
 	},
@@ -69,7 +69,7 @@ export const spotifySettings: { title: string; settings: Setting[] }[] = [
 	{
 		title: "Startup and window behavior",
 		settings: [
-			{ label: "Open SSC after you log in to your computer", choice: "startup" },
+			{ label: "Open Marble after you log in to your computer", choice: "startup" },
 			{ label: "Close button should minimize the window", preference: "minimizeOnClose" },
 		],
 	},
@@ -77,7 +77,7 @@ export const spotifySettings: { title: string; settings: Setting[] }[] = [
 		title: "Advanced",
 		settings: [
 			{ label: "Hardware acceleration", detail: "Managed by the system webview.", value: "System" },
-			{ label: "Proxy type", detail: "Applies to SSC’s Spotify API requests. WebKit uses your system network settings.", action: "proxy" },
+			{ label: "Proxy type", detail: "Applies to Marble’s Spotify API requests. WebKit uses your system network settings.", action: "proxy" },
 		],
 	},
 ];

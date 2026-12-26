@@ -1,7 +1,7 @@
 [package]
 name = "ssc"
 version = "0.1.0"
-description = "SSC desktop music player"
+description = "Marble desktop music player"
 edition = "2024"
 
 [lib]

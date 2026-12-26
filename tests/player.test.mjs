@@ -267,7 +267,7 @@ test("refreshes an evicted next track near the end without repeated lookups", ()
 		expect(player.now.track.uri).toBe("B");
 	}));
 
-test("SSC playback switches disable preparation, history and automatic advance", () =>
+test("Marble playback switches disable preparation, history and automatic advance", () =>
 	withPlayer(async (player, audio, session, attempts) => {
 		const { preferences } = await import("../src/lib/preferences.svelte.ts");
 		const { recents } = await import("../src/lib/recents.svelte.ts");

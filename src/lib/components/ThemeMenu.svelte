@@ -31,7 +31,7 @@
 
 {#snippet item(theme: Theme)}
 	<DropdownMenu.RadioItem value={theme.name}>
-		<!-- SSC's own colours live in app.css, so its swatch repeats them. -->
+		<!-- Marble's own colours live in app.css, so its swatch repeats them. -->
 		<span
 			class="border-foreground/20 grid size-5 shrink-0 place-items-center rounded-md border"
 			style:background={theme.colors.main ?? "#121212"}

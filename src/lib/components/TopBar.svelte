@@ -30,7 +30,7 @@
 
 <header class="grid grid-cols-[minmax(max-content,1fr)_minmax(0,28rem)_minmax(max-content,1fr)] items-center gap-4 px-4 py-2.5">
 	<div class="flex items-center gap-1">
-		<span class="text-primary mr-3 text-xl font-bold tracking-tight">SSC</span>
+		<span class="text-primary mr-3 text-xl font-bold tracking-tight">Marble</span>
 		<IconButton
 			label={preferences.values.slimLibrary ? "Expand library" : "Shrink library"}
 			aria-expanded={!preferences.values.slimLibrary}
