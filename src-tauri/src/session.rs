@@ -11,45 +11,75 @@ pub trait Vault {
 pub struct SystemVault;
 
 #[cfg(target_os = "macos")]
-struct Keychain<'a>(&'a str);
+struct Keychain<'a> {
+    service: &'a str,
+    // Whether to sign in again next time. The file is empty and says nothing about who.
+    again: std::path::PathBuf,
+}
 
 #[cfg(target_os = "macos")]
 mod mac {
     use super::*;
+    use security_framework::os::macos::keychain::{KeychainUserInteractionLock, SecKeychain};
     use security_framework::passwords::{
         delete_generic_password, get_generic_password, set_generic_password,
     };
     use security_framework_sys::base::errSecItemNotFound;
 
-    const SSC: Keychain = Keychain("local.ssc.app.session.v1");
+    fn ssc() -> Keychain<'static> {
+        let home = std::env::var_os("HOME").unwrap_or_default();
+        Keychain {
+            service: "local.ssc.app.session.v1",
+            again: std::path::Path::new(&home)
+                .join("Library/Application Support/local.ssc.app/signed-in"),
+        }
+    }
     const ACCOUNT: &str = "spotify";
+
+    // macOS sees every new build of SSC as a different app, and would ask for the user's
+    // password before showing it what an older build saved. While this is held it says no
+    // instead, and SSC signs in again.
+    fn quietly() -> Result<KeychainUserInteractionLock> {
+        SecKeychain::disable_user_interaction()
+            .map_err(|_| Error::Other("Keychain is unavailable.".into()))
+    }
 
     impl Vault for SystemVault {
         fn load(&self) -> Result<Option<Vec<u8>>> {
-            SSC.load()
+            ssc().load()
         }
         fn store(&self, bytes: &[u8]) -> Result<()> {
-            SSC.store(bytes)
+            ssc().store(bytes)
         }
         fn remove(&self) -> Result<()> {
-            SSC.remove()
+            ssc().remove()
         }
     }
 
     impl Vault for Keychain<'_> {
         fn load(&self) -> Result<Option<Vec<u8>>> {
-            match get_generic_password(self.0, ACCOUNT) {
-                Ok(bytes) => Ok(Some(bytes)),
-                Err(e) if e.code() == errSecItemNotFound => Ok(None),
-                Err(_) => Err(Error::Other(
-                    "SSC couldn’t read its saved session from Keychain. Sign in to continue."
-                        .into(),
-                )),
+            let _quiet = quietly()?;
+            match get_generic_password(self.service, ACCOUNT) {
+                Ok(bytes) if bytes != SIGN_IN_AGAIN => Ok(Some(bytes)),
+                // Nothing saved, saved by another build, or the Keychain is locked.
+                _ => Ok(self.again.exists().then(|| SIGN_IN_AGAIN.to_vec())),
             }
         }
 
         fn store(&self, bytes: &[u8]) -> Result<()> {
-            set_generic_password(self.0, ACCOUNT, bytes).map_err(|_| {
+            if let Some(folder) = self.again.parent() {
+                let _ = std::fs::create_dir_all(folder);
+            }
+            let noted = std::fs::write(&self.again, "");
+            if bytes == SIGN_IN_AGAIN {
+                self.forget();
+                return noted
+                    .map_err(|_| Error::Other("Couldn’t save the Spotify session.".into()));
+            }
+            let _quiet = quietly()?;
+            // An updated entry still belongs to the build that made it, so make a new one.
+            let _ = delete_generic_password(self.service, ACCOUNT);
+            set_generic_password(self.service, ACCOUNT, bytes).map_err(|_| {
                 Error::Other(
                     "Keychain is unavailable. SSC will stay signed in for this session only."
                         .into(),
@@ -58,10 +88,25 @@ mod mac {
         }
 
         fn remove(&self) -> Result<()> {
-            match delete_generic_password(self.0, ACCOUNT) {
-                Ok(()) => Ok(()),
-                Err(e) if e.code() == errSecItemNotFound => Ok(()),
-                Err(_) => Err(Error::Other("SSC couldn’t remove its saved session. Allow Keychain access and try signing out again.".into())),
+            let file = std::fs::remove_file(&self.again);
+            let kept = file.is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
+            if !self.forget() || kept {
+                return Err(Error::Other(
+                    "SSC couldn’t remove its saved session. Try signing out again.".into(),
+                ));
+            }
+            Ok(())
+        }
+    }
+
+    impl Keychain<'_> {
+        // Another build's entry can't be deleted without a password, but it can be blanked.
+        fn forget(&self) -> bool {
+            let Ok(_quiet) = quietly() else { return false };
+            match delete_generic_password(self.service, ACCOUNT) {
+                Ok(()) => true,
+                Err(e) if e.code() == errSecItemNotFound => true,
+                Err(_) => set_generic_password(self.service, ACCOUNT, SIGN_IN_AGAIN).is_ok(),
             }
         }
     }
@@ -109,7 +154,8 @@ impl Session {
             return Ok(false);
         };
         if bytes == SIGN_IN_AGAIN {
-            vault.remove()?;
+            // Signing in replaces it, so it doesn't matter if this fails.
+            let _ = vault.remove();
             return Ok(true);
         }
         let Ok(mut identity) = serde_json::from_slice::<Identity>(&bytes) else {
@@ -263,7 +309,7 @@ mod tests {
     #[ignore = "requires an unlocked user Keychain"]
     fn mac_keychain_round_trip_with_a_disposable_entry() {
         let service = format!("local.ssc.app.test.{}", uuid::Uuid::new_v4());
-        let vault = Keychain(&service);
+        let vault = disposable(&service);
         assert!(vault.load().unwrap().is_none());
         let identity = example();
         let mut state = Session::default();
@@ -276,6 +322,56 @@ mod tests {
         assert!(!restored.unwrap());
         assert!(matches);
         assert!(vault.load().unwrap().is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    fn disposable(service: &str) -> Keychain<'_> {
+        Keychain {
+            service,
+            again: std::env::temp_dir().join(service),
+        }
+    }
+
+    // Another app's entry stands in for one saved by an older build of SSC.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires an unlocked user Keychain"]
+    fn an_older_builds_entry_never_asks_for_a_password() {
+        let service = format!("local.ssc.app.test.{}", uuid::Uuid::new_v4());
+        let vault = disposable(&service);
+        let security = |args: &[&str]| {
+            std::process::Command::new("/usr/bin/security")
+                .args(args)
+                .args(["-a", "spotify", "-s", &service])
+                .output()
+                .unwrap()
+        };
+        let made = security(&[
+            "add-generic-password",
+            "-w",
+            "old",
+            "-T",
+            "/usr/bin/security",
+        ]);
+        assert!(made.status.success());
+        let started = std::time::Instant::now();
+        let unknown = vault.load();
+        let stored = vault.store(SIGN_IN_AGAIN);
+        let next = Session::default().restore(&vault);
+        let stored_again = vault.store(SIGN_IN_AGAIN);
+        let signed_out = Session::default().sign_out(&vault);
+        let after = vault.load();
+        let took = started.elapsed().as_secs();
+        security(&["delete-generic-password"]);
+        // It can't be read, so it counts as signed out.
+        assert_eq!(unknown.unwrap(), None);
+        stored.unwrap();
+        stored_again.unwrap();
+        assert!(next.unwrap());
+        signed_out.unwrap();
+        // Signing out sticks.
+        assert_eq!(after.unwrap(), None);
+        assert!(took < 5);
     }
 
     #[test]
