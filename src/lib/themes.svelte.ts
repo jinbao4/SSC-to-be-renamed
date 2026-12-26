@@ -2,8 +2,8 @@ import schemes from "./spicetify.ini?raw";
 import { parseColorIni, themeVars, type Theme } from "./theme";
 
 const KEY = "ssc:themes";
-/** No colours of its own: app.css already holds SSC's defaults. */
-const DEFAULT: Theme = { name: "SSC", colors: {} };
+/** No colours of its own: app.css already holds Marble's defaults. */
+const DEFAULT: Theme = { name: "Marble", colors: {} };
 
 export const builtIn: Theme[] = [
 	DEFAULT,

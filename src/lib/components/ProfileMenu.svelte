@@ -35,7 +35,7 @@
 		</div>
 		<Menu.Separator />
 		<Menu.Item onSelect={() => void goto("/settings")}><SpotifyIcon />Spotify settings</Menu.Item>
-		<Menu.Item onSelect={() => void goto("/settings?tab=ssc")}><Settings2 />SSC settings</Menu.Item>
+		<Menu.Item onSelect={() => void goto("/settings?tab=ssc")}><Settings2 />Marble settings</Menu.Item>
 		{#if player.signedIn}
 			<Menu.Separator />
 			<Menu.Item onSelect={() => void logout()}><LogOut />Sign out</Menu.Item>

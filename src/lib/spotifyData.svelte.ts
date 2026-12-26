@@ -9,7 +9,7 @@ import {
 import { playlistCache } from "./playlistCache";
 import type { Playlist, Track } from "./types";
 
-// The last library and mixes, so Home is there as soon as SSC opens. They're replaced as
+// The last library and mixes, so Home is there as soon as Marble opens. They're replaced as
 // soon as Spotify answers, and dropped if someone else has signed in.
 const SAVED = "ssc:home";
 type Home = { account: string; library: Playlist[]; dailyMixes: Playlist[] };

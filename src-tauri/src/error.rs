@@ -12,7 +12,7 @@ pub enum Error {
     SessionEnded(&'static str),
     TrackUnavailable(&'static str),
     /// Seconds until another playback request is worth making.
-    /// `estimated` is set when Spotify gave no wait and SSC suggests one.
+    /// `estimated` is set when Spotify gave no wait and Marble suggests one.
     PlaybackLimited {
         seconds: u64,
         estimated: bool,

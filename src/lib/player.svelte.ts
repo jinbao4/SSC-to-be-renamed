@@ -224,7 +224,7 @@ class Player {
 
 	get retrySeconds() { return this.#waiting ? this.#remainingWait : 0; }
 	get autoResume() { return this.#waiting === "auto"; }
-	/** SSC only suggests this wait, so the user can try again before it ends. */
+	/** Marble only suggests this wait, so the user can try again before it ends. */
 	get canTryNow() { return this.#waiting !== null && this.#estimated && this.#remainingWait > 0; }
 
 	tryNow() {
@@ -234,7 +234,7 @@ class Player {
 	}
 
 	// Rust enforces a wait that Spotify gave, even across restarts. Check it here
-	// too, before changing the queue or pausing a loaded song. A wait that SSC
+	// too, before changing the queue or pausing a loaded song. A wait that Marble
 	// estimated only holds off automatic attempts and early lookups.
 	#rememberLimit(error: unknown) {
 		const reason = toAppError(error);
@@ -267,7 +267,7 @@ class Player {
 		}
 		this.#rememberLimit(error);
 		this.#waiting = this.#pausedByUser || this.#automaticAttempts >= 3 ? "paused" : "auto";
-		const message = this.#estimated ? (this.autoResume ? " SSC will also try again by itself." : "")
+		const message = this.#estimated ? (this.autoResume ? " Marble will also try again by itself." : "")
 			: this.autoResume ? " Playback will resume automatically." : " Press Play after the wait.";
 		this.#fail(errorText(error) + message);
 	}
@@ -416,7 +416,7 @@ class Player {
 					this.#automaticAttempts++;
 					void this.#playCurrent();
 				}
-				// The embedded player is only relevant before SSC starts its own track.
+				// The embedded player is only relevant before Marble starts its own track.
 				if (!signedIn || this.#track) return;
 				const now = await nowPlaying();
 				if (!current() || this.#track) return;
@@ -774,7 +774,7 @@ class Player {
 				if (this.#estimated) this.#retryAt = 0;
 				this.#played(track);
 				if (import.meta.env?.DEV && import.meta.env.MODE !== "test") {
-					console.debug("SSC playback startup", {
+					console.debug("Marble playback startup", {
 						prepared,
 						lookupMs: Math.round(resolved - started),
 						webKitMs: Math.round(performance.now() - resolved),

@@ -69,7 +69,7 @@ impl AppState {
                 Error::SessionEnded("Spotify session ended. Sign in again to continue.")
             }
             Ok(false) => {
-                Error::Other("SSC just signed in again. Please try that once more.".into())
+                Error::Other("Marble just signed in again. Please try that once more.".into())
             }
             Err(error) => error,
         }

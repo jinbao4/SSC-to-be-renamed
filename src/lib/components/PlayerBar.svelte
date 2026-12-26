@@ -28,7 +28,7 @@
 	const off = $derived(!now);
 	const retry = $derived(player.retrySeconds ? formatTime(player.retrySeconds * 1000) : "");
 	const playLabel = $derived(
-		player.canTryNow ? (player.autoResume ? `Try now. SSC tries again in ${retry}` : `Try now. Best to wait ${retry}`)
+		player.canTryNow ? (player.autoResume ? `Try now. Marble tries again in ${retry}` : `Try now. Best to wait ${retry}`)
 			: player.autoResume ? `Cancel automatic resume in ${retry}`
 			: retry ? `Resume automatically in ${retry}`
 			: player.buffering ? "Pause while buffering" : now?.playing ? "Pause" : "Play",

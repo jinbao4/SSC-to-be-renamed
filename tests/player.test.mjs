@@ -495,7 +495,7 @@ test("a 429 suggests a wait unless Spotify gave one", async () => {
 	const { errorText } = await import("../src/lib/api.ts");
 	const text = (estimated) => errorText({ kind: "playback_limited", message: { seconds: 900, estimated } });
 	expect(text(true)).toContain("about 15 minutes, but you can press Play");
-	expect(text(false)).toContain("asked SSC to wait until");
+	expect(text(false)).toContain("asked Marble to wait until");
 });
 
 test("a suggested wait never stops the user from trying", () =>
@@ -701,7 +701,7 @@ test("refreshes an evicted next track near the end without repeated lookups", ()
 		expect(player.now.track.uri).toBe("B");
 	}));
 
-test("SSC playback switches disable preparation, history and automatic advance", () =>
+test("Marble playback switches disable preparation, history and automatic advance", () =>
 	withPlayer(async (player, audio, session, attempts) => {
 		const { preferences } = await import("../src/lib/preferences.svelte.ts");
 		const { recents } = await import("../src/lib/recents.svelte.ts");

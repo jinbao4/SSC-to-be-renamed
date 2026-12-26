@@ -36,7 +36,7 @@
 	<h1 class="text-3xl font-bold tracking-tight">Settings</h1>
 	<nav aria-label="Settings" class="mt-5 flex gap-1">
 		<a class={tab} href="/settings" aria-current={!local ? "page" : undefined}><SpotifyIcon class="size-4" />Spotify</a>
-		<a class={tab} href="/settings?tab=ssc" aria-current={local ? "page" : undefined}><Settings2 class="size-4" />SSC</a>
+		<a class={tab} href="/settings?tab=ssc" aria-current={local ? "page" : undefined}><Settings2 class="size-4" />Marble</a>
 	</nav>
 
 	{#if preferences.saveFailed}

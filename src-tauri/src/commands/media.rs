@@ -191,7 +191,7 @@ pub async fn fairplay_license(
 
 fn ensure_main_window(window: &WebviewWindow) -> Result<()> {
     if window.label() != "main" {
-        return Err(Error::InvalidInput("media requests must come from SSC"));
+        return Err(Error::InvalidInput("media requests must come from Marble"));
     }
     Ok(())
 }

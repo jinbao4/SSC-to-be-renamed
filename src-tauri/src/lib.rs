@@ -63,5 +63,5 @@ pub fn run() {
             library::daily_mixes,
         ])
         .run(tauri::generate_context!())
-        .expect("unable to start SSC")
+        .expect("unable to start Marble")
 }

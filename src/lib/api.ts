@@ -11,7 +11,7 @@ export const signOut = () => invoke<void>("sign_out");
 export const spotifyProfile = () => invoke<{ name: string; image: string | null; account: string | null }>("spotify_profile");
 export const openSpotifyAccount = () => invoke<void>("open_spotify_account");
 
-// Boolean only: whether SSC holds a usable Spotify identity. No token crosses.
+// Boolean only: whether Marble holds a usable Spotify identity. No token crosses.
 export const authStatus = () => invoke<boolean>("auth_status");
 
 export const nowPlaying = () => invoke<NowPlaying | null>("now_playing");
@@ -56,7 +56,7 @@ export function errorText(e: unknown): string {
 			return `Spotify refused this song (429) without saying why. It's best to wait about ${about}, but you can press Play to try now.`;
 		}
 		const when = seconds >= 86400 ? retry.toLocaleString() : retry.toLocaleTimeString();
-		return `Spotify asked SSC to wait until ${when} before starting another song (429).`;
+		return `Spotify asked Marble to wait until ${when} before starting another song (429).`;
 	}
 	return kind === "not_implemented" ? `${message} isn't written yet` : message;
 }

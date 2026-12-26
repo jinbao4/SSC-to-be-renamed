@@ -2,7 +2,7 @@
   {
     "$schema": "../gen/schemas/desktop-schema.json",
     "identifier": "main",
-    "description": "Commands available to SSC's local interface",
+    "description": "Commands available to Marble's local interface",
     "windows": [
       "main"
     ],

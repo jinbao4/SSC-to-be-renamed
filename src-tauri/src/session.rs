@@ -1,4 +1,4 @@
-//! SSC's session only. The frontend receives sign-in status, never a stored credential.
+//! Marble's session only. The frontend receives sign-in status, never a stored credential.
 use crate::auth::{ExpirySource, Identity};
 use crate::error::{Error, Result};
 
@@ -36,9 +36,9 @@ mod mac {
     }
     const ACCOUNT: &str = "spotify";
 
-    // macOS sees every new build of SSC as a different app, and would ask for the user's
+    // macOS sees every new build of Marble as a different app, and would ask for the user's
     // password before showing it what an older build saved. While this is held it says no
-    // instead, and SSC signs in again.
+    // instead, and Marble signs in again.
     fn quietly() -> Result<KeychainUserInteractionLock> {
         SecKeychain::disable_user_interaction()
             .map_err(|_| Error::Other("Keychain is unavailable.".into()))
@@ -81,7 +81,7 @@ mod mac {
             let _ = delete_generic_password(self.service, ACCOUNT);
             set_generic_password(self.service, ACCOUNT, bytes).map_err(|_| {
                 Error::Other(
-                    "Keychain is unavailable. SSC will stay signed in for this session only."
+                    "Keychain is unavailable. Marble will stay signed in for this session only."
                         .into(),
                 )
             })
@@ -92,7 +92,7 @@ mod mac {
             let kept = file.is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
             if !self.forget() || kept {
                 return Err(Error::Other(
-                    "SSC couldn’t remove its saved session. Try signing out again.".into(),
+                    "Marble couldn’t remove its saved session. Try signing out again.".into(),
                 ));
             }
             Ok(())
@@ -131,7 +131,7 @@ pub struct Session {
     checked: bool,
     confirmed: bool,
     expired: Option<ExpirySource>,
-    // Set when a session ends by itself while SSC is open.
+    // Set when a session ends by itself while Marble is open.
     ended: bool,
     reconnected_at: Option<u64>,
 }
@@ -332,7 +332,7 @@ mod tests {
         }
     }
 
-    // Another app's entry stands in for one saved by an older build of SSC.
+    // Another app's entry stands in for one saved by an older build of Marble.
     #[cfg(target_os = "macos")]
     #[test]
     #[ignore = "requires an unlocked user Keychain"]

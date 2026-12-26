@@ -78,7 +78,7 @@ pub const WATCH_SCRIPT: &str = r#"
 })();
 "#;
 
-/// Read from Rust every two seconds. The page can't call back into SSC with it.
+/// Read from Rust every two seconds. The page can't call back into Marble with it.
 const PROBE: &str = r#"
 (() => {
   const debug = window.__sscDebug;
@@ -127,7 +127,7 @@ struct Page {
     token_requests: u32,
     /// How many signed-in Spotify API requests carried a bearer token.
     bearer_requests: u32,
-    /// Did SSC accept and store the signed-in access token?
+    /// Did Marble accept and store the signed-in access token?
     got_access_token: bool,
     got_client_token: bool,
     token_response_keys: Vec<String>,
@@ -156,7 +156,7 @@ fn token_status(page: &Page) -> String {
         return "token capture: YOUR CAPTURE SCRIPT DID NOT RUN on this page".into();
     }
     let token = if page.got_access_token {
-        "access token saved in SSC"
+        "access token saved in Marble"
     } else {
         "no access token saved yet"
     };
@@ -178,9 +178,9 @@ fn diagnose(page: &Page, ssc_has_song: bool) -> &'static str {
     } else if !page.ready || !page.watching || page.drm.is_none() {
         "WAITING: Spotify's page is still loading"
     } else if page.playing && ssc_has_song {
-        "OK: Spotify is playing and SSC shows the song"
+        "OK: Spotify is playing and Marble shows the song"
     } else if page.playing {
-        "STOPPED AT SSC: Spotify is playing, but SSC didn't get the song"
+        "STOPPED AT Marble: Spotify is playing, but Marble didn't get the song"
     } else if page.drm.as_ref().is_some_and(Vec::is_empty) {
         "STOPPED AT PROTECTED AUDIO: this window can't play Spotify's protected songs"
     } else if !page.failures.is_empty() || !page.media_errors.is_empty() {
@@ -209,7 +209,7 @@ pub fn init(app: &AppHandle) {
     });
     if let Some((file, path)) = opened {
         let _ = LOG.set((Instant::now(), Mutex::new(file)));
-        log(&format!("SSC started. Log: {}", path.display()));
+        log(&format!("Marble started. Log: {}", path.display()));
     }
 }
 
@@ -261,7 +261,7 @@ fn report(answer: Option<&str>, visible: bool, has_song: bool) {
     static LAST: Mutex<String> = Mutex::new(String::new());
     let entry = match answer.map(serde_json::from_str::<Page>) {
         Some(Ok(page)) => format!(
-            "{}\n    window visible: {visible}, SSC has song: {has_song}\n    {}\n    {page:?}",
+            "{}\n    window visible: {visible}, Marble has song: {has_song}\n    {}\n    {page:?}",
             diagnose(&page, has_song),
             token_status(&page)
         ),
@@ -312,7 +312,7 @@ mod tests {
         check(
             json!({ "started": 1, "playing": true }),
             false,
-            "STOPPED AT SSC",
+            "STOPPED AT Marble",
         );
         check(json!({ "started": 1, "playing": true }), true, "OK");
     }

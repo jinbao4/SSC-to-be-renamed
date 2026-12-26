@@ -1,4 +1,4 @@
-# Working on SSC
+# Working on Marble
 
 The app's screens are Svelte, in `src/`. Everything that talks to Spotify is Rust, in `src-tauri/src/`.
 

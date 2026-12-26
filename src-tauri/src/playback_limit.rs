@@ -67,7 +67,7 @@ impl Event {
     fn label(self) -> &'static str {
         use crate::auth::ExpirySource;
         match self {
-            Self::Started => "SSC started",
+            Self::Started => "Marble started",
             Self::SignedIn => "Signed in",
             Self::Restored => "Session restored",
             Self::SessionOnly => "Session active (current run only)",
@@ -198,7 +198,7 @@ impl PlaybackLimit {
         }
     }
 
-    /// Only a wait that Spotify gave is enforced. SSC's own is advice for the listener.
+    /// Only a wait that Spotify gave is enforced. Marble's own is advice for the listener.
     pub fn check(&self) -> Result<()> {
         let wait = self.lock()?;
         if wait.estimated {
@@ -290,7 +290,7 @@ impl PlaybackLimit {
         let fallback = 30 << (wait.failures.clamp(1, 5) - 1);
         let delay = supplied.unwrap_or(Duration::from_secs(fallback));
         let until_ms = millis(now + delay);
-        // Spotify's own wait always replaces one that SSC suggested.
+        // Spotify's own wait always replaces one that Marble suggested.
         if until_ms > wait.until_ms || (supplied.is_some() && wait.estimated) {
             wait.until_ms = until_ms;
             wait.estimated = supplied.is_none();
@@ -414,7 +414,7 @@ mod tests {
         assert_eq!(
             entries,
             [
-                "SSC started",
+                "Marble started",
                 "Signed in",
                 "Session restored",
                 "Session active (current run only)",
@@ -486,7 +486,7 @@ mod tests {
         assert_eq!(block_on(fine.text()).unwrap(), "song");
         let refused = block_on(limit.observe(License, answer(429, "slow down")));
         assert!(matches!(refused, Err(Error::PlaybackLimited { .. })));
-        // SSC chose this wait, so the listener can still try.
+        // Marble chose this wait, so the listener can still try.
         assert!(limit.check().is_ok());
         let text = std::fs::read_to_string(dir.join("playback-calls.log")).unwrap();
         let lines: Vec<_> = text.lines().collect();

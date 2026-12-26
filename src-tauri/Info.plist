@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSAppleEventsUsageDescription</key>
-  <string>SSC reads what is playing in the Spotify app and controls playback.</string>
+  <string>Marble reads what is playing in the Spotify app and controls playback.</string>
 </dict>
 </plist>

@@ -8,7 +8,7 @@
 
 	let query = $state("");
 
-	// SSC's own colours live in app.css, so its preview repeats them.
+	// Marble's own colours live in app.css, so its preview repeats them.
 	const ssc = {
 		main: "#121212",
 		text: "#ffffff",
@@ -23,7 +23,7 @@
 
 	const sections = $derived.by(() => {
 		const all = [
-			{ title: "SSC", items: builtIn },
+			{ title: "Marble", items: builtIn },
 			{ title: "Imported", items: themes.imported },
 			...[...Map.groupBy(spicetify, (theme) => theme.name.split(" / ")[0])].map(
 				([title, items]) => ({ title, items }),

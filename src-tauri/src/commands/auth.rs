@@ -111,7 +111,7 @@ pub fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     }
 
     // Sign out the embedded browser too, even when the login window has already closed.
-    // This separate window has no SSC commands or initialization scripts.
+    // This separate window has no Marble commands or initialization scripts.
     let url = tauri::Url::parse("https://accounts.spotify.com/logout").expect("fixed Spotify URL");
     let logout = WebviewWindowBuilder::new(&app, "spotify-logout", WebviewUrl::External(url))
         .title("Signing out of Spotify")
@@ -190,7 +190,7 @@ pub fn spotify_playback_update(
     state_update: Option<NowPlaying>,
 ) -> Result<()> {
     ensure_spotify_auth_origin(&window)?;
-    // A final callback during unload must not overwrite SSC's player state.
+    // A final callback during unload must not overwrite Marble's player state.
     let web_player = state
         .web_player
         .lock()
@@ -221,7 +221,7 @@ pub fn now_playing(state: State<'_, AppState>) -> Result<Option<NowPlaying>> {
     state.now_playing()
 }
 
-/// Whether SSC currently holds a usable Spotify identity. Returns a plain
+/// Whether Marble currently holds a usable Spotify identity. Returns a plain
 /// boolean only -- no token or account detail ever crosses to the frontend.
 #[tauri::command(async)]
 pub fn auth_status(app: AppHandle, state: State<'_, AppState>) -> Result<bool> {
@@ -340,7 +340,7 @@ pub async fn spotify_profile(
     Ok(profile)
 }
 
-// Spotify manages account changes in its own window, without SSC's sign-in scripts or commands.
+// Spotify manages account changes in its own window, without Marble's sign-in scripts or commands.
 #[tauri::command]
 pub async fn open_spotify_account(app: AppHandle) -> Result<()> {
     if let Some(window) = app.get_webview_window("spotify-account") {

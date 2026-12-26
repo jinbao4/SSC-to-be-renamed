@@ -48,7 +48,7 @@
 	}
 </script>
 
-<!-- The window can be dragged by any empty part of the bar. The buttons keep their size when SSC is zoomed. -->
+<!-- The window can be dragged by any empty part of the bar. The buttons keep their size when Marble is zoomed. -->
 <header
 	data-tauri-drag-region="deep"
 	style:padding-left={mac && !fullscreen ? `${9200 / preferences.values.zoom}px` : undefined}
@@ -117,7 +117,7 @@
 			{#if !spotifyData.profileChecked}
 				<span class="text-muted-foreground text-xs" role="status">Checking account…</span>
 			{:else if !spotifyData.profile?.account}
-				<Button title="SSC couldn’t confirm your account. Your queue is paused." onclick={() => spotifyData.refresh()}>
+				<Button title="Marble couldn’t confirm your account. Your queue is paused." onclick={() => spotifyData.refresh()}>
 					Check account again
 				</Button>
 			{/if}

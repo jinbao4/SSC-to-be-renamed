@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub enum ExpirySource {
     Reported,
-    // Read-only compatibility with deadlines guessed by older SSC versions.
+    // Read-only compatibility with deadlines guessed by older Marble versions.
     Estimated,
     // A login without a deadline is valid only in memory. Never serialize it.
     #[serde(skip)]
@@ -64,11 +64,11 @@ pub const CAPTURE_SCRIPT: &str = r#"
   const invoke = (name, args) => {
     const pending = window.__TAURI_INTERNALS__?.invoke(name, args);
     if (!pending || typeof pending.then !== "function") {
-      console.error(`SSC auth: ${name} could not be sent to SSC`);
+      console.error(`Marble auth: ${name} could not be sent to Marble`);
       return Promise.resolve(false);
     }
     return pending.catch((error) => {
-      console.error(`SSC auth: ${name} failed`, error);
+      console.error(`Marble auth: ${name} failed`, error);
       return false;
     });
   };
@@ -94,7 +94,7 @@ pub const CAPTURE_SCRIPT: &str = r#"
       anonymous: Boolean(identity.isAnonymous),
     });
     if (!pending || typeof pending.then !== "function") {
-      console.error("SSC auth: identity could not be sent to SSC");
+      console.error("Marble auth: identity could not be sent to Marble");
       return Promise.resolve(false);
     }
     return pending.then(() => {
@@ -108,7 +108,7 @@ pub const CAPTURE_SCRIPT: &str = r#"
       }
       return true;
     }).catch((error) => {
-      console.error("SSC auth: identity was not saved by SSC", error);
+      console.error("Marble auth: identity was not saved by Marble", error);
       return false;
     });
   };
@@ -201,7 +201,7 @@ pub const CAPTURE_SCRIPT: &str = r#"
         }
         window.__sscLastTokenResponseKeys = Object.keys(body);
         console.debug(
-          "SSC auth: JSON response without an access token; top-level keys:",
+          "Marble auth: JSON response without an access token; top-level keys:",
           window.__sscLastTokenResponseKeys
         );
       }
