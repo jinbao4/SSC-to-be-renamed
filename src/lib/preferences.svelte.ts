@@ -13,6 +13,7 @@ const defaults = {
 	autoQuality: true,
 	showLocalFiles: false,
 	mediaOverlay: true,
+	spotifyPlaybackCapture: true,
 	minimizeOnClose: false,
 	autoplay: false,
 	mono: false,

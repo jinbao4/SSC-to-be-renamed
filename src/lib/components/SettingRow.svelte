@@ -2,7 +2,7 @@
 	import { onMount, type Snippet } from "svelte";
 	import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
 	import { toast } from "svelte-sonner";
-	import { changeStartup, desktop, errorText, openSpotifySettings, startupEnabled } from "$lib/api";
+	import { changeStartup, desktop, errorText, openSpotifySettings, setSpotifyPlaybackCapture, startupEnabled } from "$lib/api";
 	import { Button } from "$lib/components/ui/button";
 	import * as Select from "$lib/components/ui/select";
 	import { choices, preferences, type Choice } from "$lib/preferences.svelte";
@@ -37,6 +37,23 @@
 			busy = false;
 		}
 	}
+
+	async function togglePreference() {
+		if (!name) return;
+		if (name !== "spotifyPlaybackCapture" || !desktop()) {
+			preferences.toggle(name);
+			return;
+		}
+		busy = true;
+		try {
+			await setSpotifyPlaybackCapture(!checked);
+			preferences.toggle(name);
+		} catch (error) {
+			toast.error(errorText(error));
+		} finally {
+			busy = false;
+		}
+	}
 </script>
 
 <div class="flex min-h-15 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
@@ -65,11 +82,12 @@
 	{:else if name || setting.action === "private"}
 		<button
 			role="switch"
+			disabled={busy}
 			aria-checked={checked}
 			aria-labelledby="{id}-label"
 			aria-describedby={setting.detail ? `${id}-detail` : undefined}
 			onclick={() => {
-				if (name) preferences.toggle(name);
+				if (name) void togglePreference();
 				else preferences.privateSession = !preferences.privateSession;
 			}}
 			class="bg-muted-foreground/50 aria-checked:bg-primary focus-visible:ring-ring/50 group flex h-6 w-11 shrink-0 items-center rounded-md p-1 transition-colors duration-200 outline-none focus-visible:ring-3"

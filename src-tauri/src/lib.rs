@@ -48,6 +48,7 @@ pub fn run() {
             commands::auth::sign_out,
             commands::auth::spotify_identity,
             commands::auth::spotify_playback_update,
+            commands::auth::set_spotify_playback_capture,
             commands::auth::now_playing,
             commands::auth::auth_status,
             media::resolve_media,

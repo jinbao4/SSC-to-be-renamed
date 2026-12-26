@@ -45,6 +45,7 @@ export const spotifySettings: { title: string; settings: Setting[] }[] = [
 	{
 		title: "Social",
 		settings: [
+			{ label: "Read Spotify web-player activity", detail: "Let SSC read the current song from its Spotify sign-in window. This only affects SSC’s display; it does not change Spotify sharing or prevent Spotify playback 429s.", preference: "spotifyPlaybackCapture" },
 			{ label: "Private session in SSC", detail: "Stop saving songs to local history until you sign out or quit. Spotify sharing settings stay unchanged.", action: "private" },
 			{ label: "Spotify privacy and sharing", detail: "In Spotify’s Social settings, manage private sessions, listening activity, recently played artists and public playlists.", action: "spotify" },
 		],

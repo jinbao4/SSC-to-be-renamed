@@ -11,6 +11,7 @@ fn main() {
         "sign_out",
         "spotify_identity",
         "spotify_playback_update",
+        "set_spotify_playback_capture",
         "now_playing",
         "auth_status",
         "resolve_media",

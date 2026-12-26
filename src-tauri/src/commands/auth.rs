@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder, webview::PageLoadEvent};
 
 use crate::{
@@ -67,11 +69,16 @@ pub fn sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let url = LOGIN_URL
         .parse::<tauri::Url>()
         .map_err(|error| Error::Other(error.to_string()))?;
+    let capture_setting = format!(
+        "window.__sscPlaybackCaptureEnabled = {};",
+        state.spotify_playback_capture.load(Ordering::SeqCst)
+    );
     let mut builder = WebviewWindowBuilder::new(&app, AUTH_WINDOW, WebviewUrl::External(url))
         .title("Spotify sign in")
         .inner_size(1024.0, 720.0)
         .user_agent(DESKTOP_USER_AGENT)
         .initialization_script(CAPTURE_SCRIPT)
+        .initialization_script(&capture_setting)
         .on_page_load(auth_page_loaded);
     if cfg!(debug_assertions) {
         builder = builder.initialization_script(debug::WATCH_SCRIPT);
@@ -198,6 +205,14 @@ pub fn spotify_playback_update(
     if web_player.is_none() {
         return Ok(());
     }
+    let mut now_playing = state
+        .now_playing
+        .lock()
+        .map_err(|_| Error::Other("playback state is unavailable".into()))?;
+    if !state.spotify_playback_capture.load(Ordering::SeqCst) {
+        *now_playing = None;
+        return Ok(());
+    }
     if let Some(update) = &state_update {
         if !update.track.uri.starts_with("spotify:track:")
             || update.track.uri.len() > 256
@@ -209,10 +224,36 @@ pub fn spotify_playback_update(
             return Err(Error::InvalidInput("invalid Spotify playback state"));
         }
     }
-    *state
-        .now_playing
-        .lock()
-        .map_err(|_| Error::Other("playback state is unavailable".into()))? = state_update;
+    *now_playing = state_update;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_spotify_playback_capture(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<()> {
+    if window.label() != "main" {
+        return Err(Error::InvalidInput(
+            "playback capture settings must come from SSC",
+        ));
+    }
+    if let Some(web_player) = app.get_webview_window(AUTH_WINDOW) {
+        web_player
+            .eval(&format!("window.__sscPlaybackCaptureEnabled = {enabled};"))
+            .map_err(|error| Error::Other(error.to_string()))?;
+    }
+    state
+        .spotify_playback_capture
+        .store(enabled, Ordering::SeqCst);
+    if !enabled {
+        *state
+            .now_playing
+            .lock()
+            .map_err(|_| Error::Other("playback state is unavailable".into()))? = None;
+    }
     Ok(())
 }
 

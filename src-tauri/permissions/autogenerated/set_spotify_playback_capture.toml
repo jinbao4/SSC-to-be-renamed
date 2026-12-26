@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-spotify-playback-capture"
+description = "Enables the set_spotify_playback_capture command without any pre-configured scope."
+commands.allow = ["set_spotify_playback_capture"]
+
+[[permission]]
+identifier = "deny-set-spotify-playback-capture"
+description = "Denies the set_spotify_playback_capture command without any pre-configured scope."
+commands.deny = ["set_spotify_playback_capture"]

@@ -20,6 +20,7 @@
       "autostart:allow-disable",
       "allow-login-start",
       "allow-proxy-settings",
+      "allow-set-spotify-playback-capture",
       "allow-open-spotify-settings",
       "allow-sign-in",
       "allow-spotify-profile",

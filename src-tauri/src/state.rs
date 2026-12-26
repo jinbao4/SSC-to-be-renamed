@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::{Mutex, atomic::AtomicBool};
 
 use tauri::WebviewWindow;
 
@@ -13,6 +13,7 @@ pub struct AppState {
     session: Mutex<crate::session::Session>,
     pub web_player: Mutex<Option<WebviewWindow>>,
     pub now_playing: Mutex<Option<NowPlaying>>,
+    pub spotify_playback_capture: AtomicBool,
     pub playback_limit: crate::playback_limit::PlaybackLimit,
     pub network: Mutex<crate::commands::settings::Network>,
 }
@@ -30,6 +31,7 @@ impl AppState {
             session: Mutex::default(),
             web_player: Mutex::new(None),
             now_playing: Mutex::new(None),
+            spotify_playback_capture: AtomicBool::new(true),
             playback_limit: crate::playback_limit::PlaybackLimit::new(cooldown),
             network: Mutex::new(crate::commands::settings::Network::load(config)),
         }
