@@ -159,6 +159,7 @@ pub async fn fairplay_license(
     if challenge.is_empty() || challenge.len() > 1_000_000 {
         return Err(Error::InvalidInput("invalid FairPlay license challenge"));
     }
+    let size = challenge.len();
     let identity = state.identity()?;
     let response = audio_license_request(&state.http()?, challenge)
         .bearer_auth(&identity.access_token)
@@ -170,6 +171,7 @@ pub async fn fairplay_license(
         .inspect_err(|_| {
             crate::debug::log("FairPlay license request failed before HTTP response")
         })?;
+    state.playback_limit.unlock_sent(size, &response);
     let response = state
         .playback_limit
         .observe(Stage::License, response)

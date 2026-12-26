@@ -198,6 +198,19 @@ impl PlaybackLimit {
         }
     }
 
+    /// Notes the size of an unlock request and how it was sent, never what was in it.
+    pub fn unlock_sent(&self, bytes: usize, response: &reqwest::Response) {
+        if let Some(file) = &self.file
+            && let Ok(_one_at_a_time) = self.lock()
+        {
+            note(
+                &file.with_file_name("playback-calls.log"),
+                &format!("License sent: {bytes} bytes over {:?}", response.version()),
+                SystemTime::now(),
+            );
+        }
+    }
+
     /// Only a wait that Spotify gave is enforced. Marble's own is advice for the listener.
     pub fn check(&self) -> Result<()> {
         let wait = self.lock()?;
@@ -237,6 +250,19 @@ impl PlaybackLimit {
                 &format!("{entry} {said}"),
                 SystemTime::now(),
             );
+            // Names only, in case Spotify gives a wait under a name Marble doesn't know.
+            let names: Vec<_> = response
+                .headers()
+                .keys()
+                .map(|name| name.as_str())
+                .collect();
+            if !names.is_empty() {
+                note(
+                    &file.with_file_name("playback-calls.log"),
+                    &format!("{entry} headers {}", names.join(", ")),
+                    SystemTime::now(),
+                );
+            }
         }
         result.map(|()| response)
     }
@@ -484,15 +510,22 @@ mod tests {
         };
         let fine = block_on(limit.observe(Media, answer(200, "song"))).unwrap();
         assert_eq!(block_on(fine.text()).unwrap(), "song");
-        let refused = block_on(limit.observe(License, answer(429, "slow down")));
+        let mut refusal = answer(429, "slow down");
+        refusal
+            .headers_mut()
+            .insert("x-wait", HeaderValue::from_static("secret"));
+        limit.unlock_sent(12, &refusal);
+        let refused = block_on(limit.observe(License, refusal));
         assert!(matches!(refused, Err(Error::PlaybackLimited { .. })));
         // Marble chose this wait, so the listener can still try.
         assert!(limit.check().is_ok());
         let text = std::fs::read_to_string(dir.join("playback-calls.log")).unwrap();
         let lines: Vec<_> = text.lines().collect();
-        assert_eq!(lines.len(), 3);
-        assert!(lines[1].ends_with("License 429"));
-        assert!(lines[2].ends_with("License refused: no wait given; message slow down"));
+        assert_eq!(lines.len(), 5);
+        assert!(lines[1].ends_with("License sent: 12 bytes over HTTP/1.1"));
+        assert!(lines[2].ends_with("License 429"));
+        assert!(lines[3].ends_with("License refused: no wait given; message slow down"));
+        assert!(lines[4].ends_with("License refused: headers x-wait"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
