@@ -445,12 +445,14 @@ test("the queue comes back paused after a restart, for the same account only", a
 	};
 	const song = (id) => ({
 		uri: `spotify:track:${id}`, title: id, artist: "Someone", album: "Album", durationMs: 180_000, artwork: null,
+		artists: [{ uri: "spotify:artist:main", name: "Someone", extra: "not saved" }, { uri: "https://example.com", name: "invalid" }],
+		albumUri: "spotify:album:record",
 	});
 	try {
 		await withPlayer(async (player, audio) => {
 			await Bun.sleep(0);
 			player.connectAccount("me");
-			await player.playList("", [song("one"), song("two")], 1);
+			await player.playList("spotify:album:record", [song("one"), song("two")], 1);
 			audio.readyState = 4;
 			audio.currentTime = 42;
 			audio.dispatchEvent(new Event("timeupdate"));
@@ -464,6 +466,9 @@ test("the queue comes back paused after a restart, for the same account only", a
 			await Bun.sleep(0);
 			player.connectAccount("me");
 			expect(player.now.track.title).toBe("two");
+			expect(player.playlistUri).toBe("spotify:album:record");
+			expect(player.now.track.albumUri).toBe("spotify:album:record");
+			expect(player.now.track.artists).toEqual([{ uri: "spotify:artist:main", name: "Someone" }]);
 			expect(player.positionMs).toBe(42_000);
 			expect(player.now.playing).toBe(false);
 			expect(attempts()).toBe(0);

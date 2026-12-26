@@ -31,18 +31,25 @@ function song(track: Track): Track | null {
 	if (!track || !text(track.uri, 128) || !/^spotify:track:[a-zA-Z0-9]+$/.test(track.uri) ||
 		!text(track.title, 1024) || !text(track.artist, 2048) || !text(track.album, 1024) ||
 		!Number.isSafeInteger(track.durationMs) || track.durationMs < 0 || track.durationMs > MAX_DURATION) return null;
+	const artists = Array.isArray(track.artists) ? track.artists
+		.filter((a) => typeof a?.uri === "string" && /^spotify:artist:[a-zA-Z0-9]{1,64}$/.test(a.uri) && text(a.name, 1024))
+		.map(({ uri, name }) => ({ uri, name })) : [];
+	const albumUri = typeof track.albumUri === "string" && /^spotify:album:[a-zA-Z0-9]{1,64}$/.test(track.albumUri)
+		? track.albumUri : null;
 	return {
+		...(artists.length && new Set(artists.map((a) => a.uri)).size === artists.length ? { artists } : {}),
+		...(albumUri ? { albumUri } : {}),
 		uri: track.uri, title: track.title, artist: track.artist, album: track.album,
 		durationMs: track.durationMs, artwork: picture(track.artwork), explicit: track.explicit === true,
 	};
 }
 
 function origin(uri: unknown): string {
-	return typeof uri === "string" && /^spotify:playlist:[a-zA-Z0-9]{1,128}$/.test(uri) ? uri : "";
+	return typeof uri === "string" && /^spotify:(?:playlist|artist|album):[a-zA-Z0-9]{1,128}$/.test(uri) ? uri : "";
 }
 
 function source(playlist: Playlist | null, uri: string): Playlist | null {
-	if (!uri || !playlist || playlist.uri !== uri || !text(playlist.name, 512)) return null;
+	if (!uri.startsWith("spotify:playlist:") || !playlist || playlist.uri !== uri || !text(playlist.name, 512)) return null;
 	return { uri, name: playlist.name, description: "", image: picture(playlist.image) };
 }
 
