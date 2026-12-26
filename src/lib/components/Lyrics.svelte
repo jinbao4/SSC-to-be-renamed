@@ -98,17 +98,36 @@
 		clearTimeout(timer);
 		timer = setTimeout(() => (browsing = false), 3000);
 	}
-	onDestroy(() => clearTimeout(timer));
+	// Only a mouse that really moves lights up a line. Lines also pass under a resting one as they scroll.
+	let pointing = $state(false);
+	let rest: ReturnType<typeof setTimeout>;
+	let lastX = NaN;
+	let lastY = NaN;
+	function point(event: PointerEvent) {
+		const moved = event.screenX !== lastX || event.screenY !== lastY;
+		const first = Number.isNaN(lastX);
+		lastX = event.screenX;
+		lastY = event.screenY;
+		if (!moved || first) return;
+		pointing = true;
+		clearTimeout(rest);
+		rest = setTimeout(() => (pointing = false), 1500);
+	}
+	onDestroy(() => {
+		clearTimeout(timer);
+		clearTimeout(rest);
+	});
 
 	const grow = "block scale-90 transition-[scale] duration-600 ease-[cubic-bezier(0.2,0.9,0.3,1)] group-aria-[current=true]:scale-100";
 
 	function look(index: number) {
-		if (index === active) return "";
-		if (browsing) return "opacity:.7";
+		// Always keep a blur, even of nothing. Adding or removing the filter redraws the line, which flashes.
+		if (index === active) return "opacity:1;filter:blur(0px)";
+		if (browsing) return "opacity:.7;filter:blur(0px)";
 		// Nothing is sung yet, so keep the opening lines easy to read.
-		if (active < 0) return `opacity:${Math.max(0.5, 1 - index * 0.12)}`;
+		if (active < 0) return `opacity:${Math.max(0.5, 1 - index * 0.12)};filter:blur(0px)`;
 		const away = Math.abs(index - active);
-		return `opacity:${Math.max(0.22, 0.6 - away * 0.1)};filter:blur(${Math.min((away - 1) * 0.7, 2.5)}px)`;
+		return `opacity:${Math.max(0.22, 0.6 - away * 0.1)};filter:blur(${Math.min(away * 0.5, 2.5)}px)`;
 	}
 </script>
 
@@ -130,6 +149,7 @@
 		bind:this={list}
 		onscroll={() => (atTop = (list?.scrollTop ?? 0) < 4)}
 		onwheel={browse}
+		onpointermove={point}
 		ontouchmove={browse}
 		onfocusin={browse}
 		role="group"
@@ -149,7 +169,12 @@
 					browsing = false;
 					player.send({ action: "seek", value: line.timeMs });
 				}}
-				class="group focus-visible:ring-ring/50 w-full shrink-0 rounded-md text-left transition-[opacity,filter] duration-600 outline-none last:mb-[60%] hover:opacity-100! hover:blur-none! focus-visible:ring-3"
+				class={[
+					"group focus-visible:ring-ring/50 w-full shrink-0 rounded-md text-left transition-[opacity,filter] duration-600 outline-none last:mb-[60%] focus-visible:ring-3",
+					pointing && "hover:opacity-100! hover:[filter:blur(0px)]!",
+					// Lines get ready while they're still faint, so nothing is redrawn as they light up.
+					{ near: i >= active - 3 && i <= active + 5, ready: i >= active - 1 && i <= active + 3 },
+				]}
 			>
 				{#if words[i].length}
 					{#if words[i].some((word) => !word.backing)}
@@ -187,6 +212,15 @@
 {/if}
 
 <style>
+	.near {
+		will-change: opacity, filter;
+	}
+	.near > span {
+		will-change: scale;
+	}
+	.ready .lyric-word {
+		will-change: translate, scale, filter;
+	}
 	/* The colour sweeps across each word as it's sung. */
 	.lyric-word {
 		--dim: color-mix(in oklab, var(--foreground) 45%, transparent);
