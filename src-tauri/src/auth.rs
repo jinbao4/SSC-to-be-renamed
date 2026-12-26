@@ -60,9 +60,6 @@ pub const CAPTURE_SCRIPT: &str = r#"
 (() => {
   if (window.__sscCaptureInstalled) return;
   window.__sscCaptureInstalled = true;
-  if (window.__sscPlaybackCaptureEnabled === undefined) {
-    window.__sscPlaybackCaptureEnabled = true;
-  }
 
   const invoke = (name, args) => {
     const pending = window.__TAURI_INTERNALS__?.invoke(name, args);
@@ -263,7 +260,7 @@ pub const CAPTURE_SCRIPT: &str = r#"
   };
 
   const snapshot = () => {
-    if (!window.__sscPlaybackCaptureEnabled || location.hostname !== "open.spotify.com") return;
+    if (window.__sscReadPlayback === false || location.hostname !== "open.spotify.com") return;
     const widget =
       document.querySelector('[data-testid="now-playing-widget"]') ||
       document.querySelector('[data-testid="now-playing-bar"]');

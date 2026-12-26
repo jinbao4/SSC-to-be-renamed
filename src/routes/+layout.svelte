@@ -14,7 +14,7 @@
 	import TopBar from "$lib/components/TopBar.svelte";
 	import { Toaster } from "$lib/components/ui/sonner";
 	import * as Tooltip from "$lib/components/ui/tooltip";
-	import { desktop, errorText, setSpotifyPlaybackCapture } from "$lib/api";
+	import { errorText, setSpotifyPlaybackCapture } from "$lib/api";
 	import { watchWindow } from "$lib/desktop";
 	import { effects } from "$lib/effects.svelte";
 	import { bindMediaKeys } from "$lib/mediaKeys";
@@ -29,14 +29,9 @@
 	const duration = $derived(prefersReducedMotion.current ? 0 : 220);
 
 	onMount(() => player.start());
-	onMount(() => {
-		if (desktop()) {
-			void setSpotifyPlaybackCapture(preferences.values.spotifyPlaybackCapture)
-				.catch((error) => toast.error(errorText(error)));
-		}
-	});
 	onMount(bindZoom);
 	$effect(() => void applyZoom(preferences.values.zoom).catch((error) => toast.error(errorText(error))));
+	$effect(() => void setSpotifyPlaybackCapture(preferences.values.spotifyPlaybackCapture).catch((error) => toast.error(errorText(error))));
 	onMount(() => watchWindow((error) => toast.error(errorText(error))));
 	$effect(() => player.applyAudioSettings());
 

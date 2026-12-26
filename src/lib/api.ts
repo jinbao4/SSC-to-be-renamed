@@ -15,8 +15,9 @@ export const openSpotifyAccount = () => invoke<void>("open_spotify_account");
 export const authStatus = () => invoke<boolean>("auth_status");
 
 export const nowPlaying = () => invoke<NowPlaying | null>("now_playing");
-export const setSpotifyPlaybackCapture = (enabled: boolean) =>
-	invoke<void>("set_spotify_playback_capture", { enabled });
+export const setSpotifyPlaybackCapture = async (enabled: boolean) => {
+	if (desktop()) await invoke<void>("set_spotify_playback_capture", { enabled });
+};
 
 export const resolveMedia = (uri: string, quality: Quality) =>
 	invoke<{ playlistUrl: string; fileId: string }>("resolve_media", { uri, quality });

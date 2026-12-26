@@ -45,7 +45,23 @@ fn auth_page_loaded(window: tauri::WebviewWindow, page: tauri::webview::PageLoad
         // Tauri queues close on the event loop, outside the navigation callback.
         let _ = window.close();
     } else {
+        // Each new page starts with reading on, so pass the setting along again.
+        let state = window.state::<AppState>();
+        read_playback(
+            &window,
+            state.spotify_playback_capture.load(Ordering::SeqCst),
+        );
         debug::page_loaded(page.url());
+    }
+}
+
+/// Tells the sign-in page whether to read its player. SSC also ignores updates while this is off.
+fn read_playback(window: &tauri::WebviewWindow, enabled: bool) {
+    if window
+        .eval(format!("window.__sscReadPlayback = {enabled};"))
+        .is_err()
+    {
+        debug::log("Could not update the Spotify sign-in page");
     }
 }
 
@@ -69,16 +85,11 @@ pub fn sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let url = LOGIN_URL
         .parse::<tauri::Url>()
         .map_err(|error| Error::Other(error.to_string()))?;
-    let capture_setting = format!(
-        "window.__sscPlaybackCaptureEnabled = {};",
-        state.spotify_playback_capture.load(Ordering::SeqCst)
-    );
     let mut builder = WebviewWindowBuilder::new(&app, AUTH_WINDOW, WebviewUrl::External(url))
         .title("Spotify sign in")
         .inner_size(1024.0, 720.0)
         .user_agent(DESKTOP_USER_AGENT)
         .initialization_script(CAPTURE_SCRIPT)
-        .initialization_script(&capture_setting)
         .on_page_load(auth_page_loaded);
     if cfg!(debug_assertions) {
         builder = builder.initialization_script(debug::WATCH_SCRIPT);
@@ -240,14 +251,12 @@ pub fn set_spotify_playback_capture(
             "playback capture settings must come from SSC",
         ));
     }
-    if let Some(web_player) = app.get_webview_window(AUTH_WINDOW) {
-        web_player
-            .eval(&format!("window.__sscPlaybackCaptureEnabled = {enabled};"))
-            .map_err(|error| Error::Other(error.to_string()))?;
-    }
     state
         .spotify_playback_capture
         .store(enabled, Ordering::SeqCst);
+    if let Some(page) = app.get_webview_window(AUTH_WINDOW) {
+        read_playback(&page, enabled);
+    }
     if !enabled {
         *state
             .now_playing
