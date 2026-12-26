@@ -7,17 +7,13 @@
 	import RecentCard from "$lib/components/RecentCard.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { Skeleton } from "$lib/components/ui/skeleton";
+	import { nextGreeting } from "$lib/greeting";
 	import { preferences } from "$lib/preferences.svelte";
 	import { player } from "$lib/player.svelte";
 	import { recents } from "$lib/recents.svelte";
 	import { spotifyData } from "$lib/spotifyData.svelte";
 
-	const greeting = (() => {
-		const h = new Date().getHours();
-		if (h < 12) return "Good morning";
-		if (h < 18) return "Good afternoon";
-		return "Good evening";
-	})();
+	const greeting = nextGreeting();
 
 	// Prefer Spotify's recently played; fall back to the local list until the
 	// endpoint is connected.

@@ -80,7 +80,7 @@
 			<IconButton
 				label="Previous"
 				{@attach prepareTrack(player.adjacent(-1))}
-				disabled={!player.canPrevious}
+				disabled={!player.canGoBack}
 				onclick={() => player.step(-1)}><SkipBack class="size-5 fill-current" /></IconButton
 			>
 			<IconButton
@@ -101,8 +101,8 @@
 			<IconButton
 				label="Next"
 				{@attach prepareTrack(player.adjacent(1))}
-				disabled={!player.canNext}
-				onclick={() => player.step(1)}><SkipForward class="size-5 fill-current" /></IconButton
+				disabled={!player.canSkip}
+				onclick={() => player.skip()}><SkipForward class="size-5 fill-current" /></IconButton
 			>
 			<IconButton
 				label="Repeat"
