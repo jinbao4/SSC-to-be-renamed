@@ -5,6 +5,7 @@ mod error;
 mod models;
 mod playback_limit;
 mod playlist;
+mod podcast_audio;
 mod session;
 mod state;
 mod unlocks;
@@ -60,6 +61,12 @@ pub fn run() {
             commands::artists::artist,
             commands::artists::album,
             library::playlist_tracks,
+            commands::liked::set_track_liked,
+            commands::podcasts::search_podcasts,
+            commands::podcasts::podcast,
+            commands::podcasts::podcast_episodes,
+            commands::podcasts::open_episode,
+            podcast_audio::resolve_episode,
             library::library,
             library::recently_played,
             library::daily_mixes,

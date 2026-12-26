@@ -1,3 +1,4 @@
+use super::liked;
 use serde_json::{Value, json};
 use tauri::State;
 
@@ -9,7 +10,8 @@ use crate::{
 
 #[tauri::command]
 pub async fn library(state: State<'_, AppState>) -> Result<Vec<Playlist>> {
-    let mut playlists = Vec::new();
+    // Collection URIs are excluded by playlist(), so this card appears exactly once.
+    let mut playlists = vec![liked::playlist()];
     let mut seen = std::collections::HashSet::new();
     let mut offset = 0;
     loop {
@@ -54,12 +56,15 @@ fn page_items(page: &Value, offset: usize) -> Result<(&[Value], Option<usize>)> 
 
 #[derive(serde::Serialize)]
 pub struct PlaylistDetail {
-    playlist: Playlist,
-    tracks: Vec<Track>,
+    pub(super) playlist: Playlist,
+    pub(super) tracks: Vec<Track>,
 }
 
 #[tauri::command]
 pub async fn playlist_tracks(state: State<'_, AppState>, uri: String) -> Result<PlaylistDetail> {
+    if uri == liked::URI {
+        return liked::detail(&state).await;
+    }
     if !valid_playlist(&uri) {
         return Err(Error::InvalidInput("Expected a Spotify playlist."));
     }

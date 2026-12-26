@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resolve-episode"
+description = "Enables the resolve_episode command without any pre-configured scope."
+commands.allow = ["resolve_episode"]
+
+[[permission]]
+identifier = "deny-resolve-episode"
+description = "Denies the resolve_episode command without any pre-configured scope."
+commands.deny = ["resolve_episode"]

@@ -40,6 +40,12 @@
       "allow-artist",
       "allow-album",
       "allow-playlist-tracks",
+      "allow-set-track-liked",
+      "allow-search-podcasts",
+      "allow-podcast",
+      "allow-podcast-episodes",
+      "allow-open-episode",
+      "allow-resolve-episode",
       "allow-library"
     ]
   },
