@@ -6,7 +6,6 @@ import {
 	playlistTracks,
 	recentlyPlayed as fetchRecentlyPlayed,
 } from "./api";
-import { likedSongs } from "./likedSongs.svelte";
 import { playlistCache } from "./playlistCache";
 import type { Playlist, Track } from "./types";
 
@@ -46,7 +45,6 @@ class SpotifyData {
 
 	clear() {
 		playlistCache.clear();
-		likedSongs.clear();
 		this.#request++;
 		this.profile = null;
 		this.profileChecked = false;

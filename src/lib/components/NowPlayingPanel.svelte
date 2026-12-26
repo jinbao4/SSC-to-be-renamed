@@ -35,24 +35,21 @@
 			<p class="text-muted-foreground">{#if track.explicit}<ExplicitBadge />{/if}<ArtistLinks {track} /></p>
 		</div>
 
-		{#if !track.uri.startsWith("spotify:episode:")}
-			{#if page.url.pathname !== "/lyrics"}
-				<div data-card class="bg-foreground/5 mt-5 rounded-lg p-4">
-					<p class="mb-3 text-sm font-semibold">Lyrics</p>
-					<Lyrics class="max-h-72 text-xl" />
-				</div>
-			{/if}
-			<!-- Kept quiet on purpose, at the very bottom. -->
-			<button
-				class="text-foreground/40 hover:text-foreground/80 focus-visible:text-foreground mx-auto mt-auto pt-6 text-[11px] transition-colors duration-200 outline-none focus-visible:underline"
-				onclick={() => {
-					if (!track) return;
-					ui.podcastSearch = false;
-					ui.query = [track.title, track.artist.split(", ")[0]].join(" ").trim();
-					void goto("/search");
-				}}>Find other versions</button
-			>
+		{#if page.url.pathname !== "/lyrics"}
+			<div data-card class="bg-foreground/5 mt-5 rounded-lg p-4">
+				<p class="mb-3 text-sm font-semibold">Lyrics</p>
+				<Lyrics class="max-h-72 text-xl" />
+			</div>
 		{/if}
+		<!-- Kept quiet on purpose, at the very bottom. -->
+		<button
+			class="text-foreground/40 hover:text-foreground/80 focus-visible:text-foreground mx-auto mt-auto pt-6 text-[11px] transition-colors duration-200 outline-none focus-visible:underline"
+			onclick={() => {
+				if (!track) return;
+				ui.query = [track.title, track.artist.split(", ")[0]].join(" ").trim();
+				void goto("/search");
+			}}>Find other versions</button
+		>
 	{:else}
 		<p class="text-muted-foreground mt-10 text-center text-sm">Nothing playing.</p>
 	{/if}
