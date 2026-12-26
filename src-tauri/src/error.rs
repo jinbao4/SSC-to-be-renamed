@@ -9,6 +9,7 @@ pub enum Error {
     /// The command exists but its body hasn't been written yet.
     NotImplemented(&'static str),
     InvalidInput(&'static str),
+    SessionEnded(&'static str),
     TrackUnavailable(&'static str),
     /// Seconds until another playback request is worth making.
     /// `estimated` is set when Spotify gave no wait and SSC suggests one.

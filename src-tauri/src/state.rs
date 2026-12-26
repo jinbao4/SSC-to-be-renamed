@@ -42,17 +42,37 @@ impl AppState {
     }
 
     pub fn identity(&self) -> Result<Identity> {
-        self.session()?
-            .current
-            .as_ref()
-            .filter(|identity| identity.usable())
-            .cloned()
-            .ok_or(Error::InvalidInput("Sign in to Spotify first."))
+        match self.session()?.current.as_ref() {
+            Some(identity) if identity.usable() => Ok(identity.clone()),
+            Some(_) => Err(Error::SessionEnded(
+                "Spotify session ended. Sign in again to continue.",
+            )),
+            None => Err(Error::InvalidInput("Sign in to Spotify first.")),
+        }
     }
 
-    pub fn reject(&self, identity: &Identity) -> Result<()> {
-        self.session()?
-            .rejected(&crate::session::SystemVault, identity)
+    // Return a distinct IPC error only for a 401 that actually ended the
+    // current session. Late responses cannot force another account to sign in.
+    pub fn unauthorized(&self, identity: &Identity) -> Error {
+        let mut session = match self.session() {
+            Ok(session) => session,
+            Err(error) => return error,
+        };
+        match session.rejected(&crate::session::SystemVault, identity) {
+            Ok(true) => {
+                self.playback_limit
+                    .event(crate::playback_limit::Event::Unauthorized);
+                Error::SessionEnded("Spotify session ended. Sign in again to continue.")
+            }
+            // Another request already noticed, or a newer sign-in has replaced this one.
+            Ok(false) if session.current.is_none() => {
+                Error::SessionEnded("Spotify session ended. Sign in again to continue.")
+            }
+            Ok(false) => {
+                Error::Other("SSC just signed in again. Please try that once more.".into())
+            }
+            Err(error) => error,
+        }
     }
 
     pub fn now_playing(&self) -> Result<Option<NowPlaying>> {
@@ -130,10 +150,7 @@ impl AppState {
             .send()
             .await?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            self.reject(identity)?;
-            return Err(Error::InvalidInput(
-                "Spotify session expired; sign in again",
-            ));
+            return Err(self.unauthorized(identity));
         }
         if !response.status().is_success() {
             return Err(Error::Network(format!(

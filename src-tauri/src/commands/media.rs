@@ -57,10 +57,7 @@ pub async fn resolve_media(
         .await?;
     let response = state.playback_limit.observe(Stage::Media, response).await?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-        state.reject(&identity)?;
-        return Err(Error::InvalidInput(
-            "Spotify session expired; sign in again",
-        ));
+        return Err(state.unauthorized(&identity));
     }
     if !response.status().is_success() {
         return Err(Error::Network(format!(
@@ -88,10 +85,7 @@ pub async fn resolve_media(
         .observe(Stage::Manifest, response)
         .await?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-        state.reject(&identity)?;
-        return Err(Error::InvalidInput(
-            "Spotify session expired; sign in again",
-        ));
+        return Err(state.unauthorized(&identity));
     }
     if !response.status().is_success() {
         return Err(Error::Network(format!(
@@ -134,10 +128,7 @@ pub async fn fairplay_certificate(
         .observe(Stage::Certificate, response)
         .await?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-        state.reject(&identity)?;
-        return Err(Error::InvalidInput(
-            "Spotify session expired. Sign in again.",
-        ));
+        return Err(state.unauthorized(&identity));
     }
     if !response.status().is_success() {
         return Err(Error::Network(format!(
@@ -184,10 +175,7 @@ pub async fn fairplay_license(
         .observe(Stage::License, response)
         .await?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-        state.reject(&identity)?;
-        return Err(Error::InvalidInput(
-            "Spotify session expired; sign in again",
-        ));
+        return Err(state.unauthorized(&identity));
     }
     if response.status() == reqwest::StatusCode::FORBIDDEN {
         return Err(Error::Network("Spotify denied playback (403). Check whether this track plays in Spotify with the same account.".into()));

@@ -51,6 +51,36 @@ fn retry_delay(value: &str, now: SystemTime) -> Option<Duration> {
     (!delay.is_zero() && now.checked_add(delay).is_some()).then_some(delay)
 }
 
+// Launches and sign-ins, so the log shows what led up to a refusal.
+#[derive(Clone, Copy)]
+pub enum Event {
+    Started,
+    SignedIn,
+    Restored,
+    SessionOnly,
+    SignedOut,
+    Unauthorized,
+    Expired(crate::auth::ExpirySource),
+}
+
+impl Event {
+    fn label(self) -> &'static str {
+        use crate::auth::ExpirySource;
+        match self {
+            Self::Started => "SSC started",
+            Self::SignedIn => "Signed in",
+            Self::Restored => "Session restored",
+            Self::SessionOnly => "Session active (current run only)",
+            Self::SignedOut => "Signed out",
+            Self::Unauthorized => "Session ended (HTTP 401)",
+            Self::Expired(ExpirySource::SessionOnly) => "Session ended (invalid session)",
+            Self::Expired(ExpirySource::Reported) => "Session ended (reported expiry)",
+            Self::Expired(ExpirySource::Estimated) => "Session ended (estimated expiry)",
+            Self::Expired(ExpirySource::Unknown) => "Session ended (legacy expiry)",
+        }
+    }
+}
+
 // The last few hundred playback calls, to show what led up to a refusal. Each line
 // is a time, a step and a status, or what Spotify said when it refused. Never add
 // songs, accounts or tokens.
@@ -156,6 +186,18 @@ impl PlaybackLimit {
             .map_err(|_| Error::Other("playback state is unavailable".into()))
     }
 
+    pub fn event(&self, event: Event) {
+        if let Some(path) = &self.file
+            && let Ok(_guard) = self.lock()
+        {
+            note(
+                &path.with_file_name("playback-calls.log"),
+                event.label(),
+                SystemTime::now(),
+            );
+        }
+    }
+
     /// Only a wait that Spotify gave is enforced. SSC's own is advice for the listener.
     pub fn check(&self) -> Result<()> {
         let wait = self.lock()?;
@@ -248,7 +290,8 @@ impl PlaybackLimit {
         let fallback = 30 << (wait.failures.clamp(1, 5) - 1);
         let delay = supplied.unwrap_or(Duration::from_secs(fallback));
         let until_ms = millis(now + delay);
-        if until_ms > wait.until_ms {
+        // Spotify's own wait always replaces one that SSC suggested.
+        if until_ms > wait.until_ms || (supplied.is_some() && wait.estimated) {
             wait.until_ms = until_ms;
             wait.estimated = supplied.is_none();
         }
@@ -260,7 +303,7 @@ impl PlaybackLimit {
         crate::debug::log(&format!(
             "Playback limited (429), attempt {}, waiting {}s ({source})",
             wait.failures,
-            (wait.until_ms - now_ms).div_ceil(1000)
+            wait.until_ms.saturating_sub(now_ms).div_ceil(1000)
         ));
         if let Some(path) = &self.file {
             if let Ok(data) = serde_json::to_vec(&*wait) {
@@ -342,6 +385,57 @@ mod tests {
             Some("Tue, 14 Nov 2023 22:13:20 GMT License 429")
         );
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn lifecycle_markers_are_fixed_and_distinguish_restore_from_login() {
+        use crate::auth::ExpirySource;
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let limit = PlaybackLimit::new(Some(dir.join("wait.json")));
+        for event in [
+            Event::Started,
+            Event::SignedIn,
+            Event::Restored,
+            Event::SessionOnly,
+            Event::Unauthorized,
+            Event::Expired(ExpirySource::Reported),
+            Event::Expired(ExpirySource::Estimated),
+            Event::Expired(ExpirySource::Unknown),
+            Event::SignedOut,
+        ] {
+            limit.event(event);
+        }
+        let text = std::fs::read_to_string(dir.join("playback-calls.log")).unwrap();
+        let entries: Vec<_> = text
+            .lines()
+            .map(|s| s.split_once(" GMT ").unwrap().1)
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                "SSC started",
+                "Signed in",
+                "Session restored",
+                "Session active (current run only)",
+                "Session ended (HTTP 401)",
+                "Session ended (reported expiry)",
+                "Session ended (estimated expiry)",
+                "Session ended (legacy expiry)",
+                "Signed out"
+            ]
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn spotifys_own_wait_replaces_a_suggested_one() {
+        let limit = PlaybackLimit::new(None);
+        let now = SystemTime::now();
+        assert_eq!(limited(&limit, License, now, None), 30);
+        assert!(limit.check().is_ok());
+        assert_eq!(limited(&limit, License, now, Some("12")), 12);
+        assert!(limit.check().is_err());
     }
 
     #[test]

@@ -18,7 +18,11 @@ fn login_start() -> bool {
 
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_autostart::Builder::new().arg("--login").build())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg("--login")
+                .build(),
+        )
         .setup(|app| {
             debug::init(app.handle());
             let cooldown = app.path().app_cache_dir().ok().and_then(|dir| {
@@ -29,7 +33,9 @@ pub fn run() {
                 std::fs::create_dir_all(&dir).ok()?;
                 Some(dir.join("network.json"))
             });
-            app.manage(state::AppState::new(cooldown, network));
+            let state = state::AppState::new(cooldown, network);
+            state.playback_limit.event(playback_limit::Event::Started);
+            app.manage(state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

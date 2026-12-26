@@ -5,6 +5,7 @@ use crate::{
     debug,
     error::{Error, Result},
     models::NowPlaying,
+    playback_limit::Event,
     session::SystemVault,
     state::AppState,
 };
@@ -91,6 +92,7 @@ pub fn sign_out(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     {
         let mut session = state.session()?;
         session.sign_out(&SystemVault)?;
+        state.playback_limit.event(Event::SignedOut);
         state
             .web_player
             .lock()
@@ -133,7 +135,7 @@ pub fn spotify_identity(
     state: State<'_, AppState>,
     access_token: String,
     client_token: String,
-    expires_at_ms: u64,
+    expires_at_ms: Option<u64>,
     anonymous: bool,
 ) -> Result<()> {
     ensure_spotify_auth_origin(&window)?;
@@ -141,10 +143,16 @@ pub fn spotify_identity(
         return Err(Error::InvalidInput("invalid Spotify identity"));
     }
 
+    let expiry_source = if expires_at_ms.is_some() {
+        crate::auth::ExpirySource::Reported
+    } else {
+        crate::auth::ExpirySource::SessionOnly
+    };
     let identity = Identity {
         access_token,
         client_token,
         expires_at_ms,
+        expiry_source,
         anonymous,
     };
     if !identity.usable() {
@@ -156,10 +164,14 @@ pub fn spotify_identity(
         .lock()
         .map_err(|_| Error::Other("Spotify player state is unavailable".into()))?;
     // Ignore partial, repeated or late notifications from a closing sign-in window.
-    if web_player.take().is_none() {
+    if web_player.is_none() || !current.signed_in(identity) {
         return Ok(());
     }
-    current.signed_in(identity);
+    web_player.take();
+    state.playback_limit.event(Event::SignedIn);
+    if expiry_source == crate::auth::ExpirySource::SessionOnly {
+        state.playback_limit.event(Event::SessionOnly);
+    }
     *state
         .now_playing
         .lock()
@@ -213,18 +225,33 @@ pub fn now_playing(state: State<'_, AppState>) -> Result<Option<NowPlaying>> {
 /// boolean only -- no token or account detail ever crosses to the frontend.
 #[tauri::command(async)]
 pub fn auth_status(app: AppHandle, state: State<'_, AppState>) -> Result<bool> {
-    let reconnect = state.session()?.restore(&SystemVault)?;
+    let (reconnect, signed_in) = {
+        let mut session = state.session()?;
+        let was_empty = session.current.is_none();
+        let now = crate::auth::now_ms();
+        let reopened = session.restore(&SystemVault)?;
+        if let Some(source) = session.check_expiry(&SystemVault, now)? {
+            state.playback_limit.event(Event::Expired(source));
+        } else if was_empty && session.current.is_some() {
+            state.playback_limit.event(Event::Restored);
+            if session
+                .current
+                .as_ref()
+                .is_some_and(|id| id.expiry_source == crate::auth::ExpirySource::SessionOnly)
+            {
+                state.playback_limit.event(Event::SessionOnly);
+            }
+        }
+        let reconnect = session.reconnect(now) || reopened;
+        (reconnect, session.current.is_some())
+    };
     if reconnect && !crate::login_start() && app.get_webview_window(AUTH_WINDOW).is_none() {
         // Ask Spotify to continue its own browser session. If it needs user input,
         // the ordinary sign-in window stays open. Cancelling never triggers a loop.
         sign_in(app, state)?;
         return Ok(false);
     }
-    Ok(state
-        .session()?
-        .current
-        .as_ref()
-        .is_some_and(Identity::usable))
+    Ok(signed_in)
 }
 
 fn ensure_spotify_auth_origin(window: &tauri::WebviewWindow) -> Result<()> {
@@ -360,6 +387,9 @@ mod profile_tests {
         let mut data = json!({"data":{"me":{"profile":{"name":"Alex"}}}});
         assert!(parse_profile(&data).unwrap().account.is_none());
         data["data"]["me"]["profile"]["uri"] = json!("spotify:user:stable");
-        assert_eq!(parse_profile(&data).unwrap().account.as_deref(), Some("stable"));
+        assert_eq!(
+            parse_profile(&data).unwrap().account.as_deref(),
+            Some("stable")
+        );
     }
 }

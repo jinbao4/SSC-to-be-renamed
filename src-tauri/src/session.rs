@@ -1,5 +1,5 @@
 //! SSC's session only. The frontend receives sign-in status, never a stored credential.
-use crate::auth::Identity;
+use crate::auth::{ExpirySource, Identity};
 use crate::error::{Error, Result};
 
 pub trait Vault {
@@ -84,8 +84,18 @@ impl Vault for SystemVault {
 pub struct Session {
     pub current: Option<Identity>,
     checked: bool,
-    saved: bool,
+    confirmed: bool,
+    expired: Option<ExpirySource>,
+    // Set when a session ends by itself while SSC is open.
+    ended: bool,
+    reconnected_at: Option<u64>,
 }
+
+// Kept instead of a sign-in that has no deadline. It holds nothing about the account.
+// The next launch asks Spotify to continue its own browser session.
+const SIGN_IN_AGAIN: &[u8] = b"sign-in-again";
+// Stops a sign-in that Spotify keeps rejecting from reopening its window over and over.
+const RECONNECT_GAP_MS: u64 = 10 * 60 * 1000;
 
 impl Session {
     // Read the Keychain once per process. An expired session can use the normal
@@ -98,38 +108,98 @@ impl Session {
         let Some(bytes) = vault.load()? else {
             return Ok(false);
         };
-        let Ok(identity) = serde_json::from_slice::<Identity>(&bytes) else {
+        if bytes == SIGN_IN_AGAIN {
+            vault.remove()?;
+            return Ok(true);
+        }
+        let Ok(mut identity) = serde_json::from_slice::<Identity>(&bytes) else {
             vault.remove()?;
             return Ok(false);
         };
-        if !identity.complete() {
+        if !identity.complete() || identity.expires_at_ms.is_none() {
             vault.remove()?;
             return Ok(false);
         }
         if !identity.usable() {
+            self.expired = Some(identity.expiry_source);
             vault.remove()?;
             return Ok(true);
         }
+        // Retire a still-valid local estimate once. Unlabelled legacy deadlines
+        // might be real, so they keep their original cutoff.
+        if identity.expiry_source == ExpirySource::Estimated {
+            vault.store(SIGN_IN_AGAIN)?;
+            identity.expires_at_ms = None;
+            identity.expiry_source = ExpirySource::SessionOnly;
+        }
         self.current = Some(identity);
-        self.saved = true;
+        self.confirmed = true;
         Ok(false)
     }
 
-    pub fn signed_in(&mut self, identity: Identity) {
+    // A missing deadline cannot overwrite a known one for the same session.
+    pub fn signed_in(&mut self, identity: Identity) -> bool {
+        if !identity.usable() || identity.expiry_source == ExpirySource::Estimated {
+            return false;
+        }
+        if identity.expires_at_ms.is_none()
+            && self
+                .current
+                .as_ref()
+                .is_some_and(|old| old.access_token == identity.access_token)
+        {
+            return false;
+        }
         self.checked = true;
         self.current = Some(identity);
-        self.saved = false;
+        self.expired = None;
+        self.ended = false;
+        self.confirmed = false;
+        true
+    }
+
+    // This is independent of the once-per-launch Keychain read. Invalidate a
+    // running session exactly once, including when the computer wakes from sleep.
+    pub fn check_expiry(&mut self, vault: &impl Vault, now: u64) -> Result<Option<ExpirySource>> {
+        if let Some(identity) = self.current.as_ref()
+            && !identity.usable_at(now)
+        {
+            self.expired = Some(identity.expiry_source);
+            self.ended = true;
+            self.current = None;
+            self.confirmed = false;
+            vault.remove()?;
+        }
+        Ok(self.expired.take())
+    }
+
+    /// Whether to open Spotify's sign-in once for a session that ended by itself.
+    /// Signing out never does, and nor does a second loss soon after the first.
+    pub fn reconnect(&mut self, now: u64) -> bool {
+        let recent = self
+            .reconnected_at
+            .is_some_and(|at| now.saturating_sub(at) < RECONNECT_GAP_MS);
+        if !std::mem::take(&mut self.ended) || recent {
+            return false;
+        }
+        self.reconnected_at = Some(now);
+        true
     }
 
     // Save only after Spotify has returned the user's profile for this exact session.
     pub fn confirm(&mut self, vault: &impl Vault, identity: &Identity) -> Result<()> {
-        if self.saved || !identity.usable() || self.current.as_ref() != Some(identity) {
+        if self.confirmed || !identity.usable() || self.current.as_ref() != Some(identity) {
             return Ok(());
         }
-        let bytes = serde_json::to_vec(identity)
-            .map_err(|_| Error::Other("Couldn’t save the Spotify session.".into()))?;
-        vault.store(&bytes)?;
-        self.saved = true;
+        if identity.expiry_source == ExpirySource::SessionOnly {
+            // This also replaces any earlier account that was saved.
+            vault.store(SIGN_IN_AGAIN)?;
+        } else {
+            let bytes = serde_json::to_vec(identity)
+                .map_err(|_| Error::Other("Couldn’t save the Spotify session.".into()))?;
+            vault.store(&bytes)?;
+        }
+        self.confirmed = true;
         Ok(())
     }
 
@@ -137,18 +207,23 @@ impl Session {
         vault.remove()?;
         self.checked = true;
         self.current = None;
-        self.saved = false;
+        self.expired = None;
+        self.ended = false;
+        self.confirmed = false;
         Ok(())
     }
 
     // An old in-flight request must not sign a newer account out.
-    pub fn rejected(&mut self, vault: &impl Vault, identity: &Identity) -> Result<()> {
-        if self.current.as_ref() == Some(identity) {
-            self.current = None;
-            self.saved = false;
-            vault.remove()?;
+    pub fn rejected(&mut self, vault: &impl Vault, identity: &Identity) -> Result<bool> {
+        if self.current.as_ref() != Some(identity) {
+            return Ok(false);
         }
-        Ok(())
+        self.current = None;
+        self.expired = None;
+        self.ended = true;
+        self.confirmed = false;
+        vault.remove()?;
+        Ok(true)
     }
 }
 
@@ -177,7 +252,8 @@ mod tests {
         Identity {
             access_token: "test".into(),
             client_token: "client".into(),
-            expires_at_ms: crate::auth::now_ms() + 120_000,
+            expires_at_ms: Some(crate::auth::now_ms() + 120_000),
+            expiry_source: ExpirySource::Reported,
             anonymous: false,
         }
     }
@@ -228,7 +304,7 @@ mod tests {
         for (identity, reconnect) in [
             (
                 Identity {
-                    expires_at_ms: 0,
+                    expires_at_ms: Some(0),
                     ..example()
                 },
                 true,
@@ -262,6 +338,199 @@ mod tests {
         assert!(vault.load().unwrap().is_none());
     }
 
+    fn undated() -> Identity {
+        Identity {
+            expires_at_ms: None,
+            expiry_source: ExpirySource::SessionOnly,
+            ..example()
+        }
+    }
+
+    #[test]
+    fn a_reported_deadline_takes_precedence_over_missing_metadata() {
+        let vault = Memory::default();
+        let mut session = Session::default();
+        let reported = example();
+        assert!(session.signed_in(undated()));
+        assert!(session.signed_in(reported.clone()));
+        session.confirm(&vault, &reported).unwrap();
+        let original = vault.load().unwrap();
+        assert!(original.is_some());
+        assert!(!session.signed_in(undated()));
+        session.confirm(&vault, &undated()).unwrap();
+        assert!(session.current.as_ref() == Some(&reported));
+        assert!(vault.load().unwrap() == original);
+
+        // A different session must not inherit or restore the earlier account.
+        let next = Identity {
+            access_token: "other fixture".into(),
+            ..undated()
+        };
+        assert!(session.signed_in(next.clone()));
+        session.confirm(&vault, &next).unwrap();
+        session.confirm(&vault, &reported).unwrap();
+        assert!(session.current.as_ref() == Some(&next));
+        assert_eq!(vault.load().unwrap().as_deref(), Some(SIGN_IN_AGAIN));
+    }
+
+    #[test]
+    fn undated_session_has_no_local_timer_and_ends_on_401_or_sign_out() {
+        let vault = Memory::default();
+        let mut session = Session::default();
+        let now = crate::auth::now_ms();
+        let identity = undated();
+        assert!(session.signed_in(identity.clone()));
+        session.confirm(&vault, &identity).unwrap();
+        for minutes in [29, 30, 31, 60, 24 * 60, 7 * 24 * 60] {
+            assert_eq!(
+                session
+                    .check_expiry(&vault, now + minutes * 60_000)
+                    .unwrap(),
+                None
+            );
+            assert!(session.current.as_ref() == Some(&identity));
+        }
+        // The next launch signs in again, once, and nothing private was kept.
+        assert_eq!(vault.load().unwrap().as_deref(), Some(SIGN_IN_AGAIN));
+        let mut reopened = Session::default();
+        assert!(reopened.restore(&vault).unwrap());
+        assert!(!reopened.restore(&vault).unwrap());
+        assert!(reopened.current.is_none());
+        assert!(vault.load().unwrap().is_none());
+        assert!(session.rejected(&vault, &identity).unwrap());
+        assert!(!session.rejected(&vault, &identity).unwrap());
+        assert!(session.current.is_none());
+        assert!(session.signed_in(identity));
+        session.sign_out(&vault).unwrap();
+        assert!(session.current.is_none());
+    }
+
+    #[test]
+    fn invalid_saved_sessions_cannot_become_undated_logins() {
+        let vault = Memory::default();
+        for source in ["reported", "estimated", "unknown", "sessionOnly"] {
+            let mut entry = serde_json::to_value(example()).unwrap();
+            entry["expirySource"] = source.into();
+            entry["expiresAtMs"] = serde_json::Value::Null;
+            vault.store(&serde_json::to_vec(&entry).unwrap()).unwrap();
+            let mut session = Session::default();
+            assert!(!session.restore(&vault).unwrap());
+            assert!(session.current.is_none());
+            assert!(vault.load().unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn a_live_old_estimate_is_retired_from_the_vault_during_upgrade() {
+        let vault = Memory::default();
+        let old = Identity {
+            expiry_source: ExpirySource::Estimated,
+            ..example()
+        };
+        vault.store(&serde_json::to_vec(&old).unwrap()).unwrap();
+        let mut session = Session::default();
+        assert!(!session.restore(&vault).unwrap());
+        assert_eq!(
+            session
+                .check_expiry(&vault, old.expires_at_ms.unwrap())
+                .unwrap(),
+            None
+        );
+        assert!(session.current.as_ref() == Some(&undated()));
+        session.confirm(&vault, &undated()).unwrap();
+        assert_eq!(vault.load().unwrap().as_deref(), Some(SIGN_IN_AGAIN));
+        let mut reopened = Session::default();
+        assert!(reopened.restore(&vault).unwrap());
+        assert!(reopened.current.is_none());
+    }
+
+    #[test]
+    fn active_expiry_is_reported_once_per_session_without_reloading_the_vault() {
+        let vault = Memory::default();
+        let mut session = Session::default();
+        for source in [ExpirySource::Reported, ExpirySource::Unknown] {
+            let identity = Identity {
+                expiry_source: source,
+                ..example()
+            };
+            let cutoff = identity.expires_at_ms.unwrap();
+            assert!(session.signed_in(identity.clone()));
+            session.confirm(&vault, &identity).unwrap();
+            assert_eq!(session.check_expiry(&vault, cutoff - 1).unwrap(), None);
+            assert!(session.current.is_some());
+            assert_eq!(session.check_expiry(&vault, cutoff).unwrap(), Some(source));
+            assert!(session.current.is_none());
+            assert!(vault.load().unwrap().is_none());
+            assert_eq!(session.check_expiry(&vault, cutoff + 1).unwrap(), None);
+            assert!(!session.restore(&vault).unwrap());
+        }
+    }
+
+    #[test]
+    fn saved_legacy_deadlines_are_preserved_and_never_relabelled_as_estimates() {
+        let vault = Memory::default();
+        let mut old = serde_json::to_value(example()).unwrap();
+        old.as_object_mut().unwrap().remove("expirySource");
+        vault.store(&serde_json::to_vec(&old).unwrap()).unwrap();
+        let mut session = Session::default();
+        assert!(!session.restore(&vault).unwrap());
+        let identity = session.current.as_ref().unwrap();
+        assert_eq!(identity.expiry_source, ExpirySource::Unknown);
+        assert_eq!(identity.expires_at_ms, old["expiresAtMs"].as_u64());
+        assert_eq!(
+            session.check_expiry(&vault, u64::MAX).unwrap(),
+            Some(ExpirySource::Unknown)
+        );
+        assert_eq!(session.check_expiry(&vault, u64::MAX).unwrap(), None);
+    }
+
+    #[test]
+    fn expired_startup_deadline_is_recorded_once_and_logout_does_not_trigger_expiry() {
+        let vault = Memory::default();
+        let mut session = Session::default();
+        let expired = Identity {
+            expires_at_ms: Some(1),
+            expiry_source: ExpirySource::Estimated,
+            ..example()
+        };
+        vault.store(&serde_json::to_vec(&expired).unwrap()).unwrap();
+        assert!(session.restore(&vault).unwrap());
+        assert_eq!(
+            session.check_expiry(&vault, 10).unwrap(),
+            Some(ExpirySource::Estimated)
+        );
+        assert!(!session.restore(&vault).unwrap());
+        assert_eq!(session.check_expiry(&vault, 10).unwrap(), None);
+        session.signed_in(example());
+        session.sign_out(&vault).unwrap();
+        assert_eq!(session.check_expiry(&vault, u64::MAX).unwrap(), None);
+    }
+
+    #[test]
+    fn a_lost_session_reconnects_once_and_never_in_a_loop() {
+        let vault = Memory::default();
+        let mut session = Session::default();
+        let start = 1_000_000;
+        assert!(!session.reconnect(start));
+        session.signed_in(undated());
+        assert!(!session.reconnect(start));
+        session.rejected(&vault, &undated()).unwrap();
+        assert!(session.reconnect(start));
+        assert!(!session.reconnect(start + 1_000));
+        // Spotify turns the new sign-in down straight away: leave it to the user.
+        session.signed_in(undated());
+        session.rejected(&vault, &undated()).unwrap();
+        assert!(!session.reconnect(start + 5_000));
+        assert!(!session.reconnect(start + RECONNECT_GAP_MS));
+        // An hour later, a session that ends gets another try.
+        session.signed_in(example());
+        session.check_expiry(&vault, u64::MAX).unwrap();
+        assert!(session.reconnect(start + 3_600_000));
+        session.signed_in(undated());
+        session.sign_out(&vault).unwrap();
+        assert!(!session.reconnect(start + 9_000_000));
+    }
+
     #[test]
     fn stale_failure_cannot_clear_another_session_but_current_401_removes_it() {
         let vault = Memory::default();
@@ -279,7 +548,9 @@ mod tests {
             )
             .unwrap();
         assert!(vault.load().unwrap().is_some());
-        state.rejected(&vault, &identity).unwrap();
+        assert!(state.rejected(&vault, &identity).unwrap());
+        assert!(!state.rejected(&vault, &identity).unwrap());
+        assert_eq!(state.check_expiry(&vault, u64::MAX).unwrap(), None);
         assert!(state.current.is_none());
         assert!(vault.load().unwrap().is_none());
     }

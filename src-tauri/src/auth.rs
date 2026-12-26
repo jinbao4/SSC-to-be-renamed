@@ -1,11 +1,28 @@
 use serde::{Deserialize, Serialize};
 
+// Old Keychain entries have a deadline but no information about its source.
+// Never infer a source from its distance to the current time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExpirySource {
+    Reported,
+    // Read-only compatibility with deadlines guessed by older SSC versions.
+    Estimated,
+    // A login without a deadline is valid only in memory. Never serialize it.
+    #[serde(skip)]
+    SessionOnly,
+    #[default]
+    Unknown,
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Identity {
     pub access_token: String,
     pub client_token: String,
-    pub expires_at_ms: u64,
+    pub expires_at_ms: Option<u64>,
+    #[serde(default)]
+    pub expiry_source: ExpirySource,
     pub anonymous: bool,
 }
 
@@ -19,7 +36,16 @@ impl Identity {
     }
 
     pub fn usable(&self) -> bool {
-        self.complete() && self.expires_at_ms > now_ms().saturating_add(30_000)
+        self.usable_at(now_ms())
+    }
+
+    pub fn usable_at(&self, now: u64) -> bool {
+        self.complete()
+            && match (self.expiry_source, self.expires_at_ms) {
+                (ExpirySource::SessionOnly, None) => true,
+                (ExpirySource::SessionOnly, Some(_)) | (_, None) => false,
+                (_, Some(end)) => now < end,
+            }
     }
 }
 
@@ -47,8 +73,16 @@ pub const CAPTURE_SCRIPT: &str = r#"
     });
   };
 
+  // Missing expiry metadata must not displace a reported deadline, including
+  // while an earlier notification is still pending.
+  let hasReportedExpiry = false;
   const sendIdentity = (value) => {
     if (!value || !value.accessToken) return Promise.resolve(false);
+    const expiresAtMs = value.accessTokenExpirationTimestampMs ?? null;
+    if (!value.isAnonymous) {
+      if (expiresAtMs === null && hasReportedExpiry) return Promise.resolve(false);
+      if (expiresAtMs !== null) hasReportedExpiry = true;
+    }
     const identity = {
       ...value,
       clientToken: value.clientToken || window.__sscClientToken || "",
@@ -56,7 +90,7 @@ pub const CAPTURE_SCRIPT: &str = r#"
     const pending = window.__TAURI_INTERNALS__?.invoke("spotify_identity", {
       accessToken: identity.accessToken,
       clientToken: identity.clientToken,
-      expiresAtMs: identity.accessTokenExpirationTimestampMs || Date.now() + 1800000,
+      expiresAtMs,
       anonymous: Boolean(identity.isAnonymous),
     });
     if (!pending || typeof pending.then !== "function") {
@@ -64,6 +98,7 @@ pub const CAPTURE_SCRIPT: &str = r#"
       return Promise.resolve(false);
     }
     return pending.then(() => {
+      if (!identity.isAnonymous && expiresAtMs === null && hasReportedExpiry) return false;
       if (identity.isAnonymous) {
         delete window.__sscLastIdentity;
       } else if (!identity.clientToken && window.__sscClientToken) {
@@ -92,7 +127,6 @@ pub const CAPTURE_SCRIPT: &str = r#"
       sendIdentity({
         accessToken: token,
         clientToken: window.__sscClientToken || "",
-        accessTokenExpirationTimestampMs: Date.now() + 1800000,
         isAnonymous: false,
       });
     } catch (_) {}
@@ -143,7 +177,7 @@ pub const CAPTURE_SCRIPT: &str = r#"
         );
         const expiration = Number(findValue(body, ["expiration"]));
         const expiresIn = Number(findValue(body, ["expiresIn", "expires_in"]));
-        let expiresAt = Date.now() + 1800000;
+        let expiresAt = null;
         if (expirationMs > 0) {
           expiresAt = expirationMs;
         } else if (expiration > 0) {
@@ -286,15 +320,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_an_explicit_in_memory_session_can_lack_a_deadline() {
+        let mut login = Identity {
+            access_token: "test".into(),
+            client_token: "client".into(),
+            expires_at_ms: None,
+            expiry_source: ExpirySource::SessionOnly,
+            anonymous: false,
+        };
+        assert!(login.usable_at(u64::MAX));
+        assert!(serde_json::to_vec(&login).is_err());
+        for source in [
+            ExpirySource::Reported,
+            ExpirySource::Estimated,
+            ExpirySource::Unknown,
+        ] {
+            login.expiry_source = source;
+            assert!(!login.usable_at(0));
+        }
+    }
+
+    #[test]
     fn signed_in_identity_is_usable_only_before_expiry() {
         let future = now_ms() + 60_000;
         let identity = Identity {
             access_token: "token".into(),
             client_token: "client".into(),
-            expires_at_ms: future,
+            expires_at_ms: Some(future),
+            expiry_source: ExpirySource::Reported,
             anonymous: false,
         };
-        assert!(identity.usable());
+        assert!(identity.usable_at(future - 1));
+        assert!(!identity.usable_at(future));
+        assert!(!identity.usable_at(future + 1));
         assert!(
             !Identity {
                 anonymous: true,
@@ -304,7 +362,7 @@ mod tests {
         );
         assert!(
             !Identity {
-                expires_at_ms: 0,
+                expires_at_ms: Some(0),
                 ..identity
             }
             .usable()
