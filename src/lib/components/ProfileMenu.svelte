@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { LogOut, Settings2 } from "@lucide/svelte";
+	import LogOut from "@lucide/svelte/icons/log-out";
+	import Settings2 from "@lucide/svelte/icons/settings-2";
 	import { errorText, signOut } from "$lib/api";
 	import ProfileAvatar from "$lib/components/ProfileAvatar.svelte";
 	import SpotifyIcon from "$lib/components/SpotifyIcon.svelte";
@@ -11,6 +12,7 @@
 	async function logout() {
 		try {
 			await signOut();
+			spotifyData.forget();
 			player.signedOut();
 		} catch (error) {
 			player.error = errorText(error);

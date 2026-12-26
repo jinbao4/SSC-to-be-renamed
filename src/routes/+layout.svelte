@@ -39,8 +39,12 @@
 
 	// Pull Spotify library/home data once signed in (falls back to local recents).
 	$effect(() => {
-		if (player.signedIn) void spotifyData.refresh();
-		else spotifyData.clear();
+		// Only signing in or out should start this, not the lists it fills.
+		const signedIn = player.signedIn;
+		untrack(() => {
+			if (signedIn) void spotifyData.refresh();
+			else spotifyData.clear();
+		});
 	});
 
 	// Bring back the last queue, paused, once Spotify says whose it is.

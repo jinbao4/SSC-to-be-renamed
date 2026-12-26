@@ -170,6 +170,9 @@ fn collect_daily_mixes(sections: &Value, mixes: &mut Vec<Playlist>) -> Result<()
     Ok(())
 }
 
+// Covers show at about this many pixels. Bigger ones only take more memory.
+const COVER: u64 = 300;
+
 fn playlist(data: &Value) -> Option<Playlist> {
     let uri = data["uri"].as_str().filter(|uri| valid_playlist(uri))?;
     let name = data["name"]
@@ -182,7 +185,8 @@ fn playlist(data: &Value) -> Option<Playlist> {
         .flatten()
         .filter_map(|src| Some((src["width"].as_u64().unwrap_or(0), src["url"].as_str()?)))
         .filter(|(_, url)| url.starts_with("https://"))
-        .max_by_key(|(width, _)| *width)
+        // The smallest that's big enough, or else the biggest there is.
+        .min_by_key(|(width, _)| (*width < COVER, width.abs_diff(COVER)))
         .map(|(_, url)| url.to_owned());
     Some(Playlist {
         uri: uri.to_owned(),
@@ -219,8 +223,9 @@ mod tests {
         let mix = json!({"content":{"data":{
             "uri":"spotify:playlist:37i9dQZF1E3abc", "name":"Mix du jour 1", "description":"A, B",
             "images":{"items":[{"sources":[
+                {"width":640,"url":"https://i.scdn.co/large"},
                 {"width":64,"url":"https://i.scdn.co/small"},
-                {"width":640,"url":"https://i.scdn.co/large"}
+                {"width":300,"url":"https://i.scdn.co/medium"}
             ]}]}
         }}});
         let rows = json!({"items":[
@@ -235,9 +240,28 @@ mod tests {
         collect_daily_mixes(&rows, &mut mixes).unwrap();
         assert_eq!(mixes.len(), 2);
         assert_eq!(mixes[0].name, "Mix du jour 1");
-        assert_eq!(mixes[0].image.as_deref(), Some("https://i.scdn.co/large"));
+        assert_eq!(mixes[0].image.as_deref(), Some("https://i.scdn.co/medium"));
         assert_eq!(mixes[0].description, "A, B");
         assert!(mixes[1].image.is_none());
+    }
+
+    #[test]
+    fn covers_are_never_smaller_than_they_need_to_be() {
+        let cover = |widths: &[Option<u64>]| {
+            let sources: Vec<_> = widths
+                .iter()
+                .enumerate()
+                .map(|(i, width)| json!({"width":width,"url":format!("https://i.scdn.co/{i}")}))
+                .collect();
+            playlist(&json!({"uri":"spotify:playlist:abc","name":"Mix","images":{"items":[{"sources":sources}]}}))
+                .unwrap()
+                .image
+                .unwrap()
+        };
+        assert!(cover(&[Some(64), Some(640)]).ends_with('1'));
+        assert!(cover(&[Some(60), Some(120)]).ends_with('1'));
+        assert!(cover(&[Some(1000), Some(320), Some(640)]).ends_with('1'));
+        assert!(cover(&[None]).ends_with('0'));
     }
 
     #[test]

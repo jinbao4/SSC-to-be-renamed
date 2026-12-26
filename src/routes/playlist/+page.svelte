@@ -2,13 +2,18 @@
 	import QueueActions from "$lib/components/QueueActions.svelte";
 	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import { page } from "$app/state";
-	import { Clock3, Pause, Play, Volume2 } from "@lucide/svelte";
+	import Clock3 from "@lucide/svelte/icons/clock-3";
+	import Pause from "@lucide/svelte/icons/pause";
+	import Play from "@lucide/svelte/icons/play";
+	import Volume2 from "@lucide/svelte/icons/volume-2";
 	import { prepareTrack } from "$lib/actions";
 	import { errorText, playlistTracks } from "$lib/api";
 	import Artwork from "$lib/components/Artwork.svelte";
+	import MoreRows from "$lib/components/MoreRows.svelte";
 	import { Button } from "$lib/components/ui/button";
 	import { Skeleton } from "$lib/components/ui/skeleton";
 	import { formatTime } from "$lib/lrc";
+	import { playlistCache } from "$lib/playlistCache";
 	import { player } from "$lib/player.svelte";
 	import type { Playlist, Track } from "$lib/types";
 
@@ -18,22 +23,27 @@
 	let playlist = $state<Playlist | null>(null);
 	let tracks = $state.raw<Track[]>([]);
 	const selectedIndex = $derived(current && tracks[player.index]?.uri === player.now?.track.uri ? player.index : -1);
+	let shown = $state(30);
 	let error = $state("");
 	let attempt = $state(0);
 
 	$effect(() => {
 		attempt;
-		playlist = null;
-		tracks = [];
+		const known = player.signedIn ? playlistCache.get(uri) : undefined;
+		playlist = known?.playlist ?? null;
+		tracks = known?.tracks ?? [];
+		shown = 30;
 		error = "";
 		if (!player.signedIn) return;
 		let active = true;
 		playlistTracks(uri).then((result) => {
 			if (!active) return;
+			playlistCache.set(uri, result);
 			playlist = result.playlist;
 			tracks = result.tracks;
 		}).catch((e) => {
-			if (active) error = errorText(e);
+			// What was loaded before is still worth showing.
+			if (active && !known) error = errorText(e);
 		});
 		return () => { active = false; };
 	});
@@ -93,7 +103,7 @@
 				<span class="hidden w-1/3 @xl:block">Album</span><Clock3 class="mr-10 ml-5 size-4" aria-label="Duration" />
 			</div>
 			<ol>
-				{#each tracks as track, i}
+				{#each tracks.slice(0, shown) as track, i}
 					<li class="hover:bg-accent flex items-center rounded-lg pr-1">
 						<button class="group flex min-w-0 flex-1 items-center gap-3 hover:bg-accent focus-visible:ring-ring/50 rounded-lg p-2 text-left text-sm transition-colors duration-200 outline-none focus-visible:ring-3"
 							aria-current={selectedIndex === i ? "true" : undefined}
@@ -117,6 +127,7 @@
 						<QueueActions {track} />
 					</li>
 				{/each}
+				<MoreRows rows={tracks.length - shown} height={56} more={() => (shown += 40)} />
 			</ol>
 		{:else}
 			<p class="text-muted-foreground mt-6">No playable songs in this playlist.</p>
