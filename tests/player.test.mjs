@@ -29,7 +29,7 @@ async function withPlayer(run) {
 		paused = true;
 		readyState = 0;
 		load() { counts.loads++; this.error = null; this.ended = false; }
-		removeAttribute() {}
+		removeAttribute(name) { if (name === "src") this.src = ""; }
 		webkitSetMediaKeys(keys) { this.webkitKeys = keys; }
 		pause() { this.paused = true; this.dispatchEvent(new Event("pause")); }
 		async play() { this.paused = false; this.dispatchEvent(new Event("play")); }
@@ -38,7 +38,8 @@ async function withPlayer(run) {
 		createSession() {
 			counts.sessions++;
 			session = new EventTarget();
-			session.close = () => {};
+			const current = session;
+			current.close = () => { current.closed = (current.closed ?? 0) + 1; };
 			return session;
 		}
 	}
@@ -55,6 +56,8 @@ async function withPlayer(run) {
 		AudioContext,
 		HTMLMediaElement: { HAVE_FUTURE_DATA: 3 },
 		window: {
+			addEventListener(name, fn) { if (name === "pagehide") counts.quit = fn; },
+			removeEventListener() {},
 			setInterval(callback) { counts.tick = callback; return 1; },
 			clearInterval() { delete counts.tick; },
 			WebKitMediaKeys: Keys,
@@ -336,54 +339,74 @@ async function listenTo(counts, session) {
 	return { audio, session: session() };
 }
 
-test("each song is closed before the next one loads", () =>
+async function playThrough(counts, session, answer) {
+	const song = await listenTo(counts, session);
+	await answer();
+	return song;
+}
+
+test("A, B, A reuses the same two streams, including when the queue goes back again", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
+		const answer = unlock(counts, session);
 		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
-		const first = await listenTo(counts, session);
-		let closed = false;
-		first.session.close = () => (closed = true);
-		const ipc = window.__TAURI_INTERNALS__;
-		const invoke = ipc.invoke;
-		let closedFirst;
-		ipc.invoke = (command, args) => {
-			if (command === "resolve_media") closedFirst = closed;
-			return invoke(command, args);
-		};
+		const a = await playThrough(counts, session, answer);
 		await player.step(1);
-		expect(closedFirst).toBe(true);
-		// The same player is used again, so nothing of the first song is left open.
-		expect(counts.audio()).toBe(first.audio);
-		// Going back opens the song afresh instead of reviving the closed one.
+		const b = await playThrough(counts, session, answer);
+		expect(a.audio.paused).toBe(true);
+		player.prepare({ uri: "A" });
 		await player.step(-1);
-		const again = await listenTo(counts, session);
-		expect(again.session).not.toBe(first.session);
+		expect(a.audio.paused).toBe(false);
+		expect(a.audio.currentTime).toBe(0);
+		expect(b.audio.paused).toBe(true);
+		b.audio.ended = true;
+		b.audio.dispatchEvent(new Event("ended"));
+		expect(player.index).toBe(0);
+		b.audio.ended = false;
+		await player.step(1);
+		expect(b.audio.paused).toBe(false);
+		expect(counts.licenses).toBe(2);
+		expect(counts.sessions).toBe(2);
+		expect(attempts()).toBe(2);
 	}));
 
-test("only one song is ever open, however many are played", () =>
+for (const action of ["quit", "sign out"]) test("the sixth song evicts the oldest and " + action + " releases the rest", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
-		await player.playList("mix", Array.from({ length: 6 }, (_, i) => ({ uri: `S${i}` })));
-		const ipc = window.__TAURI_INTERNALS__;
-		const invoke = ipc.invoke;
-		const open = new Set();
-		const most = [];
-		ipc.invoke = (command, args) => {
-			// Nothing is left open when the next song is asked for.
-			if (command === "resolve_media") most.push(open.size);
-			return invoke(command, args);
-		};
-		const listen = async () => {
-			const song = await listenTo(counts, session);
-			open.add(song.session);
-			song.session.close = () => open.delete(song.session);
-		};
-		await listen();
-		for (const at of [1, 2, 0, 5, 1]) {
-			await player.jumpTo(at);
-			await listen();
+		const answer = unlock(counts, session);
+		const songs = [];
+		for (let i = 0; i < 6; i++) {
+			await player.play({ uri: "S" + i });
+			songs.push(await playThrough(counts, session, answer));
+			expect(songs.filter(s => !s.session.closed)).toHaveLength(Math.min(i + 1, 5));
 		}
-		expect(most).toEqual([0, 0, 0, 0, 0].slice(0, most.length));
-		expect(most.length).toBeGreaterThan(2);
-		expect(open.size).toBe(1);
+		expect(songs[0].session.closed).toBe(1);
+		expect(songs[0].audio.src).toBe("");
+		await player.play({ uri: "S1" });
+		expect(songs[1].audio.paused).toBe(false);
+		expect(counts.licenses).toBe(6);
+		if (action === "quit") counts.quit();
+		else player.signedOut();
+		for (const song of songs) {
+			expect(song.session.closed).toBe(1);
+			expect(song.audio.src).toBe("");
+		}
+	}));
+
+test("returning to a song makes it the most recent and stale elements are discarded", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const answer = unlock(counts, session);
+		const songs = [];
+		for (const uri of ["A", "B", "C", "D", "E"]) {
+			await player.play({ uri });
+			songs.push(await playThrough(counts, session, answer));
+		}
+		await player.play({ uri: "A" });
+		await player.play({ uri: "F" });
+		expect(songs[1].session.closed).toBe(1);
+		expect(songs[0].session.closed).toBeUndefined();
+		songs[0].audio.error = { code: 3 };
+		await player.play({ uri: "A" });
+		expect(songs[0].session.closed).toBe(1);
+		expect(player.error).toBeNull();
 	}));
 
 test("the queue comes back paused after a restart, for the same account only", async () => {

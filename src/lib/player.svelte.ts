@@ -61,6 +61,15 @@ function savedVolume() {
 // don't ask for one.
 const QUICK_SKIP_MS = 1000;
 const SKIP_PAUSE_MS = 500;
+// The active Spotify song occupies one of the five slots.
+const MAX_STREAMS = 5;
+interface LoadedSong {
+	audio: WebKitAudio;
+	sessions: Set<WebKitMediaSession>;
+	assets: Set<string>;
+	source: number;
+}
+
 const SESSION_NOTICE = "Your Spotify session ended. Sign in again to continue.";
 
 class Player {
@@ -155,7 +164,10 @@ class Player {
 	}
 
 	#onHide = () => this.checkpoint();
-	#onQuit = () => this.checkpoint(true);
+	#onQuit = () => {
+		this.checkpoint(true);
+		this.#resetPlayback();
+	};
 
 	adjacent(direction: -1 | 1) {
 		return this.#queue.items[this.#queue.adjacent(direction, this.repeat)]?.track;
@@ -208,6 +220,8 @@ class Player {
 	#request = 0;
 	#source = 0;
 	#sources = 0;
+	#recent = new Map<string, LoadedSong>();
+	#playedStream = false;
 	#sessions = new Set<WebKitMediaSession>();
 	#sessionAssets = new Set<string>();
 	#failed = $state(false);
@@ -284,7 +298,7 @@ class Player {
 			if (!this.signedIn) this.error = SESSION_NOTICE;
 			return true;
 		}
-		if (this.#estimated || this.autoResume || isLocal(track.uri) || Date.now() >= this.#retryAt) return false;
+		if (this.#estimated || this.autoResume || isLocal(track.uri) || this.#hasSong(track.uri) || Date.now() >= this.#retryAt) return false;
 		if (!this.#failed && this.#track?.uri === track.uri && this.#audio?.src && !this.#audio.error) return false;
 		this.error = errorText({ kind: "playback_limited", message: {
 			seconds: Math.ceil((this.#retryAt - Date.now()) / 1000), estimated: false,
@@ -335,7 +349,7 @@ class Player {
 	prepare(track?: Track) {
 		if (this.sessionInterrupted || Date.now() < this.#retryAt) return;
 		if (!preferences.values.preload || !track || !this.signedIn || this.#resolving || this.buffering) return;
-		if (isLocal(track.uri) || this.#track?.uri === track.uri) return;
+		if (isLocal(track.uri) || this.#track?.uri === track.uri || this.#hasSong(track.uri)) return;
 		this.#lookup(track.uri);
 	}
 
@@ -353,6 +367,66 @@ class Player {
 		});
 		this.#listen(audio, true);
 		return audio;
+	}
+
+	#hasSong(uri: string) {
+		const song = this.#recent.get(uri);
+		return !!song && !song.audio.error && !!song.audio.src;
+	}
+
+	#release(uri: string) {
+		const song = this.#recent.get(uri);
+		if (!song) return;
+		this.#recent.delete(uri);
+		for (const session of song.sessions) session.close();
+		song.audio.removeAttribute("src");
+		song.audio.load();
+	}
+
+	#clearRecent() {
+		for (const uri of this.#recent.keys()) this.#release(uri);
+	}
+
+	// Keep the original paused element and its live WebKit sessions together.
+	// Inactive elements cannot advance the queue or change the playhead.
+	#switchStream(uri?: string) {
+		const stream = this.#stream;
+		const current = this.#track?.uri;
+		const back = uri && this.#hasSong(uri) ? this.#recent.get(uri) : undefined;
+		if (uri) {
+			if (back) this.#recent.delete(uri);
+			else this.#release(uri);
+		}
+		const keep = stream && current && current !== uri && stream === this.#audio
+			&& !isLocal(current) && !this.#failed && !this.sessionInterrupted && !stream.error
+			&& stream.readyState > 0 && this.#sessions.size > 0 && (stream.currentTime > 0 || this.#playedStream);
+		if (keep) {
+			this.#listen(stream, false);
+			stream.pause();
+			this.#release(current);
+			this.#recent.set(current, {
+				audio: stream, sessions: this.#sessions, assets: this.#sessionAssets, source: this.#source,
+			});
+			this.#sessions = new Set();
+			this.#sessionAssets = new Set();
+		} else if (stream && back) {
+			this.#listen(stream, false);
+			stream.pause();
+			stream.removeAttribute("src");
+			stream.load();
+		}
+		this.#resetSessions();
+		if (back) {
+			this.#source = back.source;
+			this.#sessions = back.sessions;
+			this.#sessionAssets = back.assets;
+			this.#audio = this.#stream = back.audio;
+			this.#listen(back.audio, true);
+			this.#playedStream = true;
+		} else if (keep) {
+			this.#audio = this.#stream = this.#newStream();
+		}
+		return !!back;
 	}
 
 	#listen(audio: WebKitAudio, active: boolean) {
@@ -382,7 +456,7 @@ class Player {
 		this.#lastSkip = -Infinity;
 		this.#stream = this.#audio = this.#newStream();
 		this.applyAudioSettings();
-		window.addEventListener?.("pagehide", this.#onHide);
+		window.addEventListener?.("pagehide", this.#onQuit);
 		window.addEventListener?.("ssc-quit", this.#onQuit);
 		if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.#onHide);
 		this.checkingSession = true;
@@ -427,7 +501,7 @@ class Player {
 		return () => {
 			this.checkpoint(true);
 			live = false;
-			window.removeEventListener?.("pagehide", this.#onHide);
+			window.removeEventListener?.("pagehide", this.#onQuit);
 			window.removeEventListener?.("ssc-quit", this.#onQuit);
 			if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.#onHide);
 			window.clearInterval(syncInterval);
@@ -457,6 +531,7 @@ class Player {
 		this.#waiting = null;
 		this.#automaticAttempts = 0;
 		this.#clearPrepared();
+		this.#clearRecent();
 		this.#spotifyNow = null;
 		this.error = SESSION_NOTICE;
 		if (unlocked) return;
@@ -494,6 +569,7 @@ class Player {
 		this.#request++;
 		this.#resolving = false;
 		this.#clearPrepared();
+		this.#clearRecent();
 		this.#resetSessions();
 		this.#track = undefined;
 		this.#queue = new Queue();
@@ -608,6 +684,8 @@ class Player {
 		const next = this.adjacent(1);
 		if (next && this.#needsSignIn(next)) {
 			if (!preferences.values.autoAdvance) return;
+			// Do not associate the finished song's stream with the parked selection.
+			this.#resetSessions();
 			// Have the next song ready for when the user has signed in again.
 			this.#queue = this.#queue.at(this.#queue.adjacent(1, this.repeat));
 			this.#track = next;
@@ -697,7 +775,7 @@ class Player {
 		if (!restoring) this.#automaticAttempts = 0;
 		// Picking a different song during the countdown replaces the pending
 		// selection. It must not make another request or inherit the old seek.
-		if (this.autoResume && !this.#estimated && Date.now() < this.#retryAt && !isLocal(track.uri)) {
+		if (this.autoResume && !this.#estimated && Date.now() < this.#retryAt && !isLocal(track.uri) && !this.#hasSong(track.uri)) {
 			this.#track = track;
 			if (!restoring) this.positionMs = 0;
 			this.#publish(false);
@@ -725,16 +803,25 @@ class Player {
 			if (!this.#audio) throw new Error("The audio player is not ready.");
 			this.#resolving = true;
 			if (isLocal(track.uri)) {
-				this.#resetSessions();
+				this.#switchStream();
 				this.#failed = false;
 				await this.#playFile(track, fade);
 				return;
 			}
 			this.#closeLocal();
-			// Close this song before asking for the next one.
-			this.#resetSessions();
+			const reused = this.#switchStream(track.uri);
 			this.#failed = false;
 			this.applyAudioSettings();
+			if (reused) {
+				this.#track = track;
+				if (!restoring) this.positionMs = 0;
+				this.#audio.currentTime = this.positionMs / 1000;
+				this.#resolving = false;
+				this.#publish(false);
+				await this.#audio.play();
+				if (request === this.#request && !this.#failed) this.#played(track);
+				return;
+			}
 			this.#audio.pause();
 			if (this.#audio.src || this.#audio.error) {
 				this.#audio.removeAttribute("src");
@@ -760,6 +847,11 @@ class Player {
 			}
 			this.#resolving = false;
 			// Setting src starts native HLS loading. play() can begin as soon as WebKit is ready.
+			// Reserve the fifth slot only once a new stream is ready to load.
+			if (this.#recent.size >= MAX_STREAMS) {
+				const oldest = this.#recent.keys().next().value;
+				if (oldest !== undefined) this.#release(oldest);
+			}
 			this.#audio.src = media.playlistUrl;
 			this.#publish(false);
 			await this.#audio.play();
@@ -792,6 +884,7 @@ class Player {
 	}
 
 	#played(track: Track) {
+		this.#playedStream = true;
 		if (preferences.values.saveRecents && !preferences.privateSession) {
 			recents.add(track, this.index >= 0 ? this.#queue.playlist : null);
 		}
@@ -904,6 +997,7 @@ class Player {
 	}
 
 	#resetSessions() {
+		this.#playedStream = false;
 		this.#restoreSeek = false;
 		this.#source = ++this.#sources;
 		for (const session of this.#sessions) session.close();
