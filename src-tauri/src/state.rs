@@ -5,7 +5,7 @@ use tauri::WebviewWindow;
 use crate::{
     auth::Identity,
     error::{Error, Result},
-    models::{NowPlaying, Track},
+    models::{Link, NowPlaying, Track},
 };
 
 /// Shared authentication, web-player and playback state.
@@ -190,27 +190,70 @@ fn parse_search_tracks(response: &serde_json::Value) -> Result<Vec<Track>> {
     Ok(tracks)
 }
 
+pub(crate) fn catalog_uri(uri: &str, prefix: &str) -> bool {
+    uri.strip_prefix(prefix).is_some_and(|id| {
+        !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
+}
+
+pub(crate) fn artwork(image: &serde_json::Value, target: u64) -> Option<String> {
+    image["sources"]
+        .as_array()?
+        .iter()
+        .filter_map(|source| {
+            let url = source["url"].as_str()?.trim();
+            let width = source["width"].as_u64().unwrap_or(0);
+            url.starts_with("https://").then_some((width, url))
+        })
+        .min_by_key(|(width, _)| (*width < target, width.abs_diff(target)))
+        .map(|(_, url)| url.to_owned())
+}
+
+// Keep credited names even when a particular artist has no page.
+pub(crate) fn credits(data: &serde_json::Value) -> (String, Vec<Link>) {
+    let mut names = Vec::new();
+    let mut links = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in data["artists"]["items"].as_array().into_iter().flatten() {
+        let Some(name) = item["profile"]["name"]
+            .as_str()
+            .or_else(|| item["name"].as_str())
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+        else {
+            continue;
+        };
+        if let Some(uri) = item["uri"]
+            .as_str()
+            .filter(|uri| catalog_uri(uri, "spotify:artist:"))
+        {
+            if !seen.insert(uri) {
+                continue;
+            }
+            links.push(Link {
+                uri: uri.to_string(),
+                name: name.to_string(),
+            });
+        }
+        names.push(name);
+    }
+    (names.join(", "), links)
+}
+
 pub(crate) fn parse_track(data: &serde_json::Value) -> Option<Track> {
-    let uri = data["uri"].as_str()?.strip_prefix("spotify:track:")?;
-    if uri.is_empty() || !uri.bytes().all(|b| b.is_ascii_alphanumeric()) {
+    let uri = data["uri"].as_str()?;
+    if !catalog_uri(uri, "spotify:track:") || data["playability"]["playable"] == false {
         return None;
     }
-    let title = data["name"].as_str().filter(|v| !v.trim().is_empty())?;
-    let artists = data
-        .pointer("/artists/items")
-        .and_then(serde_json::Value::as_array)
-        .map(|artists| {
-            artists
-                .iter()
-                .filter_map(|artist| {
-                    artist
-                        .pointer("/profile/name")
-                        .and_then(serde_json::Value::as_str)
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default();
+    let title = data["name"].as_str()?.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let (artist, artists) = credits(data);
+    let album_uri = data["albumOfTrack"]["uri"]
+        .as_str()
+        .filter(|uri| catalog_uri(uri, "spotify:album:"))
+        .map(str::to_owned);
     let album = data
         .pointer("/albumOfTrack/name")
         .and_then(serde_json::Value::as_str)
@@ -220,17 +263,11 @@ pub(crate) fn parse_track(data: &serde_json::Value) -> Option<Track> {
         .or_else(|| data.pointer("/trackDuration/totalMilliseconds"))
         .and_then(serde_json::Value::as_u64)
         .unwrap_or_default();
-    let artwork = data
-        .pointer("/albumOfTrack/coverArt/sources")
-        .and_then(serde_json::Value::as_array)
-        .and_then(|sources| sources.first())
-        .and_then(|source| source.get("url"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string);
+    let artwork = artwork(&data["albumOfTrack"]["coverArt"], 300);
     Some(Track {
-        uri: format!("spotify:track:{uri}"),
+        uri: uri.to_owned(),
         title: title.to_string(),
-        artist: artists,
+        artist,
         album: album.to_string(),
         duration_ms,
         artwork,
@@ -239,9 +276,8 @@ pub(crate) fn parse_track(data: &serde_json::Value) -> Option<Track> {
             .and_then(|v| v.as_str())
             .is_some_and(|label| label.eq_ignore_ascii_case("EXPLICIT"))
             || data["explicit"].as_bool() == Some(true),
-        // TODO: your code here. Fill these in to make artist and album names clickable.
-        artists: Vec::new(),
-        album_uri: None,
+        artists,
+        album_uri,
     })
 }
 
@@ -283,10 +319,12 @@ mod tests {
                                 "uri": "spotify:track:abc123",
                                 "name": "Song",
                                 "artists": { "items": [
-                                    { "profile": { "name": "Singer" } }
+                                    { "uri": "spotify:artist:a", "profile": { "name": "Singer" } },
+                                    { "uri": "spotify:artist:a", "profile": { "name": "Singer" } },
+                                    { "uri": "spotify:artist:b", "profile": { "name": "Guest" } }
                                 ] },
                                 "albumOfTrack": {
-                                    "name": "Record",
+                                    "uri": "spotify:album:r", "name": "Record",
                                     "coverArt": { "sources": [{ "url": "https://img.example/cover" }] }
                                 },
                                 "duration": { "totalMilliseconds": 120000 }
@@ -296,7 +334,7 @@ mod tests {
                                 "name": "Podcast"
                             } } },
                             { "item": { "data": {
-                                "uri": "spotify:track:missing-title"
+                                "uri": "spotify:track:missingtitle"
                             } } }
                         ]
                     }
@@ -306,7 +344,10 @@ mod tests {
         let tracks = parse_search_tracks(&response).unwrap();
         assert_eq!(tracks.len(), 1);
         assert_eq!(tracks[0].uri, "spotify:track:abc123");
-        assert_eq!(tracks[0].artist, "Singer");
+        assert_eq!(tracks[0].artist, "Singer, Guest");
+        assert_eq!(tracks[0].artists.len(), 2);
+        assert_eq!(tracks[0].artists[1].uri, "spotify:artist:b");
+        assert_eq!(tracks[0].album_uri.as_deref(), Some("spotify:album:r"));
         assert_eq!(tracks[0].duration_ms, 120_000);
     }
 }
