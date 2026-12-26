@@ -79,7 +79,7 @@ No. You sign in on Spotify's own page inside the app.
 <details>
 <summary>Why did my song stop with a 429?</summary>
 
-Spotify refused to unlock it and usually doesn't say how long to wait. Press Play to try again later.
+When Spotify gives a retry time, Marble waits and resumes automatically unless you pause it. Otherwise, Next, Previous and automatic advance select a song without requesting another unlock. Wait a little if you can, then press Play to try the selected song. Marble keeps up to five played songs in memory, including the current one. Those can play immediately while their sessions are still valid. Signing out or quitting releases them.
 </details>
 
 <details>

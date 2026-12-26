@@ -311,6 +311,10 @@ impl PlaybackLimit {
             wait.failures = wait.failures.saturating_add(1);
         }
         let supplied = retry.and_then(|value| retry_delay(value, now));
+        // A late, undated refusal must not turn a server deadline into advice.
+        if supplied.is_none() && !wait.estimated && now_ms < wait.until_ms {
+            return wait.check(now);
+        }
         // Spotify doesn't usually say how long to wait. Suggest 30 seconds, then twice as
         // long each time that turns out to be too short, up to 8 minutes.
         let fallback = 30 << (wait.failures.clamp(1, 5) - 1);
@@ -461,6 +465,7 @@ mod tests {
         assert_eq!(limited(&limit, License, now, None), 30);
         assert!(limit.check().is_ok());
         assert_eq!(limited(&limit, License, now, Some("12")), 12);
+        assert_eq!(limited(&limit, License, now, None), 12);
         assert!(limit.check().is_err());
     }
 

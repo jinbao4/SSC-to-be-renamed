@@ -30,6 +30,7 @@
 	const playLabel = $derived(
 		player.autoResume ? `Cancel automatic resume in ${retry}`
 			: retry ? `Resume automatically in ${retry}`
+			: player.readyToTry ? "Ready to play. Spotify may still be limiting playback."
 			: player.buffering ? "Pause while buffering" : now?.playing ? "Pause" : "Play",
 	);
 
@@ -86,13 +87,14 @@
 				label={playLabel}
 				variant="default"
 				disabled={off}
-				class="bg-foreground text-background hover:bg-foreground mx-1 h-9 hover:scale-105 {retry ? 'w-auto min-w-14 gap-1.5 px-2.5 text-xs tabular-nums' : 'w-9'}"
+				class="bg-foreground text-background hover:bg-foreground mx-1 h-9 hover:scale-105 {retry || player.readyToTry ? 'w-auto min-w-14 gap-1.5 px-2.5 text-xs tabular-nums' : 'w-9'}"
 				onclick={() => player.send({ action: "toggle" })}
 			>
 				{#if retry}
 					{#if player.autoResume}<Pause class="size-4 fill-current" />
 					{:else}<Play class="size-4 fill-current" />{/if}
 					{retry}
+				{:else if player.readyToTry}<Play class="size-4 fill-current" />Ready
 				{:else if player.buffering}<LoaderCircle class="size-5 animate-spin" />
 				{:else if now?.playing}<Pause class="size-5 fill-current" />
 				{:else}<Play class="size-5 translate-x-px fill-current" />{/if}

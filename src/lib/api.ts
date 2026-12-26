@@ -50,7 +50,7 @@ export function errorText(e: unknown): string {
 	const { kind, message } = toAppError(e);
 	if (kind === "playback_limited") {
 		const { seconds, estimated } = message;
-		if (estimated) return "Spotify refused to unlock this song (429) and didn’t say how long to wait. Press Play to try again.";
+		if (estimated) return "Spotify refused to unlock this song (429) and didn’t say how long to wait. Press Play to try again when you’re ready. We recommend waiting a little first.";
 		const retry = new Date(Date.now() + seconds * 1000);
 		const when = seconds >= 86400 ? retry.toLocaleString() : retry.toLocaleTimeString();
 		return `Spotify asked Marble to wait until ${when} before starting another song (429).`;

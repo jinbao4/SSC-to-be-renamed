@@ -577,15 +577,111 @@ test("without a wait from Spotify, only the user tries again", () =>
 		await Bun.sleep(0);
 		expect(attempts()).toBe(2);
 		expect(player.positionMs).toBe(8000);
-		// Another song can be tried too.
+		// Selecting a different song waits for another explicit Play.
 		await player.step(1);
-		expect(attempts()).toBe(3);
+		expect(attempts()).toBe(2);
+		expect(player.readyToTry).toBe(true);
 		expect(player.now.track.uri).toBe("B");
 		refuse = false;
 		player.send({ action: "toggle" });
 		await Bun.sleep(0);
-		expect(attempts()).toBe(4);
+		expect(attempts()).toBe(3);
 		expect(player.error).toBeNull();
+	}));
+
+function refuseUnlock(counts, session, estimated = true) {
+	const answer = unlock(counts, session);
+	const ipc = window.__TAURI_INTERNALS__;
+	const invoke = ipc.invoke;
+	let refused = true;
+	ipc.invoke = async (command, args) => {
+		const result = await invoke(command, args);
+		if (command === "fairplay_license" && refused) {
+			throw { kind: "playback_limited", message: { seconds: 30, estimated } };
+		}
+		return result;
+	};
+	return { answer, refuse(value) { refused = value; } };
+}
+
+test("five Next presses after a 429 select silently, then Play tries exactly once", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const gate = refuseUnlock(counts, session);
+		const tracks = Array.from({ length: 7 }, (_, i) => ({ uri: "T" + i }));
+		await player.playList("mix", tracks);
+		await playThrough(counts, session, gate.answer);
+		expect(player.readyToTry).toBe(true);
+		for (let i = 1; i <= 5; i++) {
+			await player.skip();
+			expect(player.index).toBe(i);
+			expect(player.parked).toBe(true);
+			expect(player.now.playing).toBe(false);
+			expect(player.buffering).toBe(false);
+			needKey(counts.audio());
+		}
+		await Bun.sleep(0);
+		expect(counts.licenses).toBe(1);
+		expect(attempts()).toBe(1);
+		expect(counts.sessions).toBe(1);
+		gate.refuse(false);
+		player.send({ action: "toggle" });
+		await Bun.sleep(0);
+		await playThrough(counts, session, gate.answer);
+		expect(counts.licenses).toBe(2);
+		expect(attempts()).toBe(2);
+		expect(player.now.track.uri).toBe("T5");
+		expect(player.readyToTry).toBe(false);
+		await player.skip();
+		expect(attempts()).toBe(3);
+	}));
+
+test("Previous and auto-advance keep a refused song ready at its saved position", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const gate = refuseUnlock(counts, session);
+		gate.refuse(false);
+		await player.playList("mix", [{ uri: "A" }, { uri: "B" }, { uri: "C" }]);
+		const a = await playThrough(counts, session, gate.answer);
+		await player.skip();
+		gate.refuse(true);
+		await playThrough(counts, session, gate.answer);
+		expect(player.positionMs).toBe(40_000);
+		player.send({ action: "seek", value: 42_345 });
+		await player.step(1);
+		expect(player.positionMs).toBe(0);
+		await player.step(-1);
+		expect(player.positionMs).toBe(42_345);
+		await player.step(-1);
+		expect(player.now.track.uri).toBe("A");
+		expect(a.audio.paused).toBe(false);
+		expect(player.readyToTry).toBe(false);
+		Object.assign(a.audio, { paused: true, ended: true, currentTime: a.audio.duration });
+		a.audio.dispatchEvent(new Event("ended"));
+		await Bun.sleep(0);
+		expect(player.now.track.uri).toBe("B");
+		expect(player.positionMs).toBe(42_345);
+		expect(player.readyToTry).toBe(true);
+		expect(attempts()).toBe(2);
+		expect(counts.licenses).toBe(2);
+		gate.refuse(false);
+		player.send({ action: "toggle" });
+		await Bun.sleep(0);
+		counts.audio().dispatchEvent(new Event("loadedmetadata"));
+		expect(counts.audio().currentTime).toBe(42.345);
+	}));
+
+test("a retained song plays immediately during a server wait without a request", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const answer = unlock(counts, session);
+		await player.playList("mix", [{ uri: "A" }, { uri: "limited" }]);
+		const a = await playThrough(counts, session, answer);
+		await player.skip();
+		expect(player.autoResume).toBe(true);
+		await player.step(-1);
+		expect(a.audio.paused).toBe(false);
+		expect(player.now.playing).toBe(true);
+		expect(player.autoResume).toBe(false);
+		expect(counts.licenses).toBe(1);
+		expect(attempts()).toBe(2);
 	}));
 
 test("a wait that Spotify gave is still kept", () =>

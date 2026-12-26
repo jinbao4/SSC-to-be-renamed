@@ -226,7 +226,9 @@ class Player {
 	#sessionAssets = new Set<string>();
 	#failed = $state(false);
 	#retryAt = 0;
+	// A refusal without Retry-After needs an explicit Play until an unlock succeeds.
 	#estimated = $state(false);
+	#interruptedSong?: { uri: string; positionMs: number };
 	#lastSkip = -Infinity;
 	#remainingWait = $state(0);
 	#waiting = $state<"auto" | "paused" | null>(null);
@@ -238,16 +240,17 @@ class Player {
 
 	/** Only counts down a wait that Spotify gave. */
 	get retrySeconds() { return this.#waiting && !this.#estimated ? this.#remainingWait : 0; }
+	get readyToTry() { return this.#estimated && this.#waiting === "paused"; }
 	get autoResume() { return this.#waiting === "auto"; }
 
 	// Rust enforces a wait that Spotify gave, even across restarts. Check it here
-	// too, before changing the queue or pausing a loaded song. A wait that Marble
-	// estimated only holds off early lookups.
+	// too, before changing the queue or pausing a loaded song.
 	#rememberLimit(error: unknown) {
 		const reason = toAppError(error);
 		if (reason.kind !== "playback_limited") return;
 		const { seconds, estimated } = reason.message;
 		const deadline = Date.now() + seconds * 1000;
+		if (estimated && !this.#estimated && Date.now() < this.#retryAt) return;
 		if (deadline >= this.#retryAt || (this.#estimated && !estimated)) {
 			this.#retryAt = deadline;
 			this.#estimated = estimated;
@@ -273,6 +276,10 @@ class Player {
 			return;
 		}
 		this.#rememberLimit(error);
+		if (this.#sessions.size) this.checkpoint();
+		if (this.#estimated && this.#track) {
+			this.#interruptedSong = { uri: this.#track.uri, positionMs: this.positionMs };
+		}
 		// Trying again by itself has never worked without a wait from Spotify, so leave it to the user.
 		this.#waiting = this.#estimated || this.#pausedByUser || this.#automaticAttempts >= 3 ? "paused" : "auto";
 		const message = this.#estimated ? ""
@@ -347,7 +354,7 @@ class Player {
 	}
 
 	prepare(track?: Track) {
-		if (this.sessionInterrupted || Date.now() < this.#retryAt) return;
+		if (this.sessionInterrupted || this.#estimated || Date.now() < this.#retryAt) return;
 		if (!preferences.values.preload || !track || !this.signedIn || this.#resolving || this.buffering) return;
 		if (isLocal(track.uri) || this.#track?.uri === track.uri || this.#hasSong(track.uri)) return;
 		this.#lookup(track.uri);
@@ -443,7 +450,7 @@ class Player {
 	/** Where the song is right now. `positionMs` only updates a few times a second. */
 	playheadMs(): number | null {
 		const audio = this.#audio;
-		if (!this.#track || !audio || audio.readyState === 0 || audio.seeking || this.#restoreSeek) return null;
+		if (!this.#track || this.#parked || this.#waiting || !audio || audio.readyState === 0 || audio.seeking || this.#restoreSeek) return null;
 		return audio.currentTime * 1000;
 	}
 
@@ -451,6 +458,7 @@ class Player {
 		if (typeof Audio === "undefined") return () => {};
 		let live = true;
 		this.#retryAt = 0;
+		this.#estimated = false;
 		this.#updateWait();
 		this.#slowUntil = 0;
 		this.#lastSkip = -Infinity;
@@ -564,6 +572,7 @@ class Player {
 	#resetPlayback() {
 		this.#waiting = null;
 		this.#privateQueue = false;
+		this.#interruptedSong = undefined;
 		this.error = null;
 		this.#closeLocal();
 		this.#request++;
@@ -651,7 +660,7 @@ class Player {
 		if (!selected || this.#blocked(selected.track)) return;
 		if (at === this.#queue.cursor) return this.send({ action: "toggle" });
 		this.#queue = this.#queue.at(at);
-		return this.#playCurrent();
+		return this.#navigate(0, false);
 	}
 
 	toggleRepeat() {
@@ -675,7 +684,36 @@ class Player {
 		const now = performance.now();
 		const quick = skipped && now - this.#lastSkip < QUICK_SKIP_MS;
 		if (skipped) this.#lastSkip = now;
-		return this.#playCurrent(direction, undefined, 0, quick);
+		return this.#navigate(direction, quick);
+	}
+
+	#navigate(direction: -1 | 0 | 1, quick: boolean) {
+		const track = this.#queue.current.track;
+		const loaded = this.#track?.uri === track.uri && !this.#failed && !this.#parked
+			&& this.#audio?.src && !this.#audio.error;
+		if (!this.#estimated || loaded || isLocal(track.uri) || this.#hasSong(track.uri)) {
+			return this.#playCurrent(direction, undefined, 0, quick);
+		}
+
+		// A skip selects a song. Only Play may try an unconfirmed unlock.
+		this.#request++;
+		this.#resolving = true;
+		this.#closeLocal();
+		this.#switchStream();
+		this.#stream?.pause();
+		if (this.#stream?.src) {
+			this.#stream.removeAttribute("src");
+			this.#stream.load();
+		}
+		this.#track = track;
+		this.positionMs = this.#interruptedSong?.uri === track.uri ? this.#interruptedSong.positionMs : 0;
+		this.#waiting = "paused";
+		this.#parked = true;
+		this.#failed = false;
+		this.#resolving = false;
+		this.buffering = false;
+		this.error = null;
+		this.#publish(false);
 	}
 
 	#ended = () => {
@@ -856,7 +894,6 @@ class Player {
 			this.#publish(false);
 			await this.#audio.play();
 			if (request === this.#request && !this.#failed) {
-				if (this.#estimated) this.#retryAt = 0;
 				this.#played(track);
 				if (import.meta.env?.DEV && import.meta.env.MODE !== "test") {
 					console.debug("Marble playback startup", {
@@ -932,6 +969,7 @@ class Player {
 				audio.currentTime = Math.max(0, action.value / 1000);
 				this.positionMs = Math.max(0, Math.round(action.value));
 			}
+			if (this.readyToTry) this.#interruptedSong = { uri: this.#track.uri, positionMs: this.positionMs };
 			this.#save(true);
 		} else if (action.action === "volume" && action.value !== undefined) {
 			this.#volume = Math.max(0, Math.min(100, action.value));
@@ -1094,6 +1132,11 @@ class Player {
 					if (source !== this.#source) return;
 					if (!license.length) throw new Error("Spotify returned an empty license.");
 					session.update(license);
+					if (this.#estimated) {
+						this.#estimated = false;
+						this.#retryAt = 0;
+						this.#interruptedSong = undefined;
+					}
 				} catch (error) {
 					this.#rememberLimit(error);
 					if (source !== this.#source) return;
