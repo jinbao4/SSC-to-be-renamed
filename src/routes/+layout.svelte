@@ -53,6 +53,9 @@
 		untrack(() => player.updateHistorySettings());
 	});
 
+	// Opening the lyrics hides the right-hand panel until they close.
+	$effect.pre(() => ui.setLyrics(page.url.pathname === "/lyrics"));
+
 	// Derived, so it only fires when the song changes and not on every time update.
 	const playing = $derived(player.now?.track.uri);
 	$effect(() => {
@@ -114,7 +117,7 @@
 				{#if !ownColours.includes(page.url.pathname)}<Ambience shape="top" />{/if}
 				{@render children()}
 			</main>
-			{#if ui.queueOpen || ui.nowPlayingOpen}
+			{#if ui.panel}
 				<!-- Floats over the page in a small window instead of squeezing it. -->
 				<div
 					class="ml-(--gap) flex min-h-0 shrink-0 rounded-(--panel-radius) max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-2 max-[900px]:z-10 max-[900px]:shadow-2xl"

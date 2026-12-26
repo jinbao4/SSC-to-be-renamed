@@ -136,16 +136,13 @@
 			aria-pressed={onLyrics}
 			onclick={() => (onLyrics ? history.back() : goto("/lyrics"))}><MicVocal /></IconButton
 		>
-		<IconButton label="Queue" aria-pressed={ui.queueOpen} onclick={() => ui.queueOpen = !ui.queueOpen}>
+		<IconButton label="Queue" aria-pressed={ui.panel === "queue"} onclick={() => ui.queueOpen = ui.panel !== "queue"}>
 			<ListMusic />
 		</IconButton>
 		<IconButton
 			label="Now playing view"
-			aria-pressed={!ui.queueOpen && ui.nowPlayingOpen}
-			onclick={() => {
-				ui.nowPlayingOpen = ui.queueOpen || !ui.nowPlayingOpen;
-				ui.queueOpen = false;
-			}}><PanelRight /></IconButton
+			aria-pressed={ui.panel === "playing"}
+			onclick={() => ui.toggleNowPlaying()}><PanelRight /></IconButton
 		>
 		<IconButton label={volume ? "Mute" : "Unmute"} disabled={off} onclick={toggleMute}>
 			{#if volume}<Volume2 />{:else}<VolumeX />{/if}

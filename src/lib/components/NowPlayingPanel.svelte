@@ -20,7 +20,7 @@
 
 <div class="flex h-14 shrink-0 items-center justify-between pr-2 pl-4">
 	<p class="truncate text-sm font-semibold">{playlist?.name ?? "Now playing"}</p>
-	<IconButton label="Close" onclick={() => (ui.nowPlayingOpen = false)}><X /></IconButton>
+	<IconButton label="Close" onclick={() => ui.toggleNowPlaying()}><X /></IconButton>
 </div>
 
 <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
