@@ -59,8 +59,12 @@ pub async fn get_lyrics(
     find(&state.http()?, &title, &artist, &album, duration_ms).await
 }
 
-/// Tries the exact song first. If that has no timed lyrics, or an untidy copy, looks for
-/// the same recording listed under a slightly different title or artist.
+/// How long to hold back lyrics we already have while looking for other copies.
+const COMPARE_WAIT: Duration = Duration::from_millis(1500);
+
+/// Prefers the exact song. If that has no timed lyrics, or an untidy copy, uses the same
+/// recording listed under a slightly different title or artist. Other copies also show
+/// whether the timing can be trusted.
 async fn find(
     http: &reqwest::Client,
     title: &str,
@@ -73,6 +77,16 @@ async fn find(
     }
     let seconds = (duration_ms as f64 / 1000.0).round();
     let length = seconds.to_string();
+    let (base, main) = (base_title(title), main_artist(artist));
+    // Both at once, so comparing copies costs little time.
+    let search = tauri::async_runtime::spawn({
+        let http = http.clone();
+        let query = [("track_name", base), ("artist_name", main)].map(|(k, v)| (k, v.to_owned()));
+        async move {
+            let query = query.each_ref().map(|(k, v)| (*k, v.as_str()));
+            request::<Vec<serde_json::Value>>(&http, "search", &query).await
+        }
+    });
     let exact: Option<Entry> = request(
         http,
         "get",
@@ -84,33 +98,38 @@ async fn find(
         ],
     )
     .await?;
-    if exact
+    let good = exact
         .as_ref()
-        .is_some_and(|entry| entry.synced() && !entry.labelled())
-    {
-        return Ok(exact.and_then(Entry::lyrics));
-    }
-
-    let (title, artist) = (base_title(title), main_artist(artist));
-    let found = request::<Vec<Entry>>(
-        http,
-        "search",
-        &[("track_name", title), ("artist_name", artist)],
-    )
-    .await;
-    let other = match found {
-        Ok(found) => best(found.unwrap_or_default(), title, artist, seconds),
+        .is_some_and(|entry| entry.synced() && !entry.labelled());
+    let wait = if good {
+        COMPARE_WAIT
+    } else {
+        Duration::from_secs(15)
+    };
+    let found = match tokio::time::timeout(wait, search).await {
+        Ok(Ok(Ok(found))) => usable(found.unwrap_or_default()),
         // What we have is better than an error.
-        Err(_) if exact.is_some() => None,
-        Err(error) => return Err(error),
+        _ if exact.is_some() => Vec::new(),
+        Ok(Ok(Err(error))) => return Err(error),
+        _ => return Err(Error::Network("Couldn’t reach the lyrics service.".into())),
     };
-    let entry = match (exact, other) {
-        (Some(exact), Some(other)) if !other.synced() || (exact.synced() && other.labelled()) => {
-            Some(exact)
+    let copies = same_recording(found, base, main, seconds);
+    let entry = if good {
+        exact
+    } else {
+        let other = best(copies.clone(), seconds);
+        match (exact, other) {
+            (Some(exact), Some(other))
+                if !other.synced() || (exact.synced() && other.labelled()) =>
+            {
+                Some(exact)
+            }
+            (exact, other) => other.or(exact),
         }
-        (exact, other) => other.or(exact),
     };
-    Ok(entry.and_then(Entry::lyrics))
+    Ok(entry
+        .map(|entry| well_timed(entry, copies))
+        .and_then(Entry::lyrics))
 }
 
 /// `None` when LRCLIB doesn't have it.
@@ -135,24 +154,156 @@ async fn request<T: serde::de::DeserializeOwned>(
     }
 }
 
-/// The same title and artist at nearly the same length, timed and tidy lyrics first. The length
-/// matters: lyrics timed for another version would run out of step.
-fn best(entries: Vec<Entry>, title: &str, artist: &str, seconds: f64) -> Option<Entry> {
+/// Some copies have no length or title. Leave those out and keep the rest.
+fn usable(found: Vec<serde_json::Value>) -> Vec<Entry> {
+    found
+        .into_iter()
+        .filter_map(|entry| serde_json::from_value(entry).ok())
+        .collect()
+}
+
+/// The same title and artist at nearly the same length. The length matters: lyrics timed for
+/// another version would run out of step.
+fn same_recording(entries: Vec<Entry>, title: &str, artist: &str, seconds: f64) -> Vec<Entry> {
     let (title, artist) = (plain_text(title), plain_text(artist));
-    let off = |entry: &Entry| (entry.duration - seconds).abs();
     entries
         .into_iter()
         .filter(|entry| {
-            off(entry) <= 3.0
+            (entry.duration - seconds).abs() <= 3.0
                 && plain_text(base_title(&entry.track_name)) == title
                 && plain_text(&entry.artist_name).contains(&artist)
         })
-        .min_by(|a, b| {
-            b.synced()
-                .cmp(&a.synced())
-                .then(a.labelled().cmp(&b.labelled()))
-                .then(off(a).total_cmp(&off(b)))
+        .collect()
+}
+
+/// Timed and tidy lyrics first, then the closest length.
+fn best(copies: Vec<Entry>, seconds: f64) -> Option<Entry> {
+    let off = |entry: &Entry| (entry.duration - seconds).abs();
+    copies.into_iter().min_by(|a, b| {
+        b.synced()
+            .cmp(&a.synced())
+            .then(a.labelled().cmp(&b.labelled()))
+            .then(off(a).total_cmp(&off(b)))
+    })
+}
+
+/// Copies this close together count as agreeing.
+const AGREE_MS: i64 = 700;
+
+/// People time these by hand, and some copies run seconds late. Keeps `chosen` unless more
+/// copies agree on another timing, or it marks where each line ends instead of where it starts.
+fn well_timed(chosen: Entry, copies: Vec<Entry>) -> Entry {
+    let mut timed = vec![(starts(&chosen), chosen)];
+    for copy in copies {
+        let lines = starts(&copy);
+        // The same timing uploaded twice is still one opinion.
+        let known = timed
+            .iter()
+            .any(|(other, _)| other.iter().map(|l| l.0).eq(lines.iter().map(|l| l.0)));
+        if !lines.is_empty() && !known && !copy.labelled() {
+            timed.push((lines, copy));
+        }
+    }
+    if timed[0].0.is_empty() {
+        return timed.swap_remove(0).1;
+    }
+    let agreeing = |of: usize| {
+        (0..timed.len())
+            .filter(|&other| {
+                other == of
+                    || gap(&timed[of].0, &timed[other].0)
+                        .is_some_and(|gap| gap.late_ms.abs() < AGREE_MS)
+            })
+            .count()
+    };
+    let own = agreeing(0);
+    let better = (1..timed.len())
+        .filter_map(|other| {
+            let gap = gap(&timed[0].0, &timed[other].0)?;
+            let votes = agreeing(other);
+            let ends = gap.late_ms >= AGREE_MS && gap.marks_ends;
+            (gap.late_ms.abs() >= AGREE_MS && (votes > own || (votes == own && ends)))
+                .then_some((other, votes))
         })
+        // The first of the most agreed on, since LRCLIB lists the best match first.
+        .rev()
+        .max_by_key(|&(_, votes)| votes);
+    timed.swap_remove(better.map_or(0, |(other, _)| other)).1
+}
+
+/// When each sung line starts, in milliseconds, with its first words to know it by.
+fn starts(entry: &Entry) -> Vec<(i64, String)> {
+    let mut lines = Vec::new();
+    for line in entry.synced_lyrics.as_deref().unwrap_or_default().lines() {
+        let (times, words) = split_time(line);
+        let words: Vec<_> = words
+            .split_whitespace()
+            .map(plain_text)
+            .filter(|word| !word.is_empty())
+            .take(3)
+            .collect();
+        if words.is_empty() {
+            continue;
+        }
+        for time in times.split(['[', ']']) {
+            let time = time.split_once(':').and_then(|(minutes, seconds)| {
+                Some(minutes.parse::<f64>().ok()? * 60.0 + seconds.parse::<f64>().ok()?)
+            });
+            if let Some(seconds) = time {
+                lines.push(((seconds * 1000.0) as i64, words.join(" ")));
+            }
+        }
+    }
+    lines.sort_by_key(|line| line.0);
+    // Plenty for any song, and keeps comparing quick.
+    lines.truncate(300);
+    lines
+}
+
+struct Gap {
+    /// How much later the first copy usually is.
+    late_ms: i64,
+    /// Most of its lines start when the other copy's next line does.
+    marks_ends: bool,
+}
+
+/// Compares two timings of the same song. `None` when too few lines match to tell.
+fn gap(a: &[(i64, String)], b: &[(i64, String)]) -> Option<Gap> {
+    // The longest run of lines both have, in order. Copies often split a few differently.
+    // A chorus repeats, so lines far apart aren't the same one.
+    let same = |i: usize, j: usize| a[i].1 == b[j].1 && (a[i].0 - b[j].0).abs() <= 8000;
+    let mut run = vec![vec![0u16; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            let both = if same(i, j) { run[i + 1][j + 1] + 1 } else { 0 };
+            run[i][j] = both.max(run[i + 1][j]).max(run[i][j + 1]);
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    let (mut gaps, mut compared, mut ends) = (Vec::new(), 0, 0);
+    while i < a.len() && j < b.len() {
+        if same(i, j) && run[i][j] == run[i + 1][j + 1] + 1 {
+            let late = a[i].0 - b[j].0;
+            gaps.push(late);
+            if let Some(next) = b.get(j + 1) {
+                compared += 1;
+                ends += usize::from((a[i].0 - next.0).abs() < late.abs());
+            }
+            (i, j) = (i + 1, j + 1);
+        } else if run[i + 1][j] >= run[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    if gaps.len() < 8 || gaps.len() * 2 < a.len().min(b.len()) {
+        return None;
+    }
+    gaps.sort_unstable();
+    Some(Gap {
+        late_ms: gaps[gaps.len() / 2],
+        marks_ends: ends * 4 >= compared * 3,
+    })
 }
 
 /// "[01:02.03] words" -> ("[01:02.03] ", "words").
@@ -267,30 +418,18 @@ mod tests {
 
     #[test]
     fn picks_the_same_recording_and_prefers_timed_lyrics() {
-        let found = best(
-            vec![
-                entry("Song", "Singer", 200.0, false),
-                entry("Song (Live)", "Singer", 200.0, true),
-                entry("Song", "Somebody Else", 200.0, true),
-                entry("Song", "Singer", 240.0, true),
-                entry("song (feat. Guest)", "SINGER & Guest", 202.0, true),
-            ],
-            "Song",
-            "Singer",
-            200.0,
-        )
+        let pick = |entries| best(same_recording(entries, "Song", "Singer", 200.0), 200.0);
+        let found = pick(vec![
+            entry("Song", "Singer", 200.0, false),
+            entry("Song (Live)", "Singer", 200.0, true),
+            entry("Song", "Somebody Else", 200.0, true),
+            entry("Song", "Singer", 240.0, true),
+            entry("song (feat. Guest)", "SINGER & Guest", 202.0, true),
+        ])
         .unwrap();
         assert_eq!(found.duration, 202.0);
         assert!(found.synced());
-        assert!(
-            best(
-                vec![entry("Song", "Singer", 210.0, true)],
-                "Song",
-                "Singer",
-                200.0
-            )
-            .is_none()
-        );
+        assert!(pick(vec![entry("Song", "Singer", 210.0, true)]).is_none());
     }
 
     #[test]
@@ -331,8 +470,63 @@ mod tests {
         let mut untidy = entry("Song", "Singer", 200.0, true);
         untidy.synced_lyrics = Some("[00:01.00]Chorus:\n[00:02.00]line".into());
         let tidy = entry("Song", "Singer", 201.0, true);
-        let found = best(vec![untidy, tidy], "Song", "Singer", 200.0).unwrap();
+        let found = best(vec![untidy, tidy], 200.0).unwrap();
         assert_eq!(found.duration, 201.0);
+    }
+
+    #[test]
+    fn one_broken_copy_does_not_hide_the_others() {
+        let found = usable(vec![
+            serde_json::json!({"trackName":"Song","artistName":"Singer","duration":null}),
+            serde_json::json!({"trackName":"Song","artistName":"Singer","duration":200.0}),
+        ]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].duration, 200.0);
+    }
+
+    /// Twenty different lines three seconds apart, each starting `late` ms after it's sung.
+    fn copy(id: f64, late: i64) -> Entry {
+        let line = |i: i64| {
+            let ms = 10_000 + i * 3000 + late + i % 3 * 40;
+            format!(
+                "[{:02}:{:02}.{:03}] line {i}",
+                ms / 60_000,
+                ms / 1000 % 60,
+                ms % 1000
+            )
+        };
+        Entry {
+            duration: id,
+            synced_lyrics: Some((0..20).map(line).collect::<Vec<_>>().join("\n")),
+            ..Entry::default()
+        }
+    }
+
+    #[test]
+    fn replaces_a_copy_that_marks_where_lines_end() {
+        let pick = |chosen, copies| well_timed(chosen, copies).duration;
+        // Only two opinions, but one is a whole line late.
+        assert_eq!(pick(copy(1.0, 2800), vec![copy(2.0, 0)]), 2.0);
+        assert_eq!(pick(copy(1.0, 0), vec![copy(2.0, 2800)]), 1.0);
+        // Two opinions that merely differ aren't enough to tell which is right.
+        assert_eq!(pick(copy(1.0, 1000), vec![copy(2.0, 0)]), 1.0);
+    }
+
+    #[test]
+    fn follows_the_timing_most_copies_agree_on() {
+        let pick = |chosen, copies| well_timed(chosen, copies).duration;
+        assert_eq!(
+            pick(copy(1.0, 1500), vec![copy(2.0, 0), copy(3.0, 90)]),
+            2.0
+        );
+        // Small differences don't matter, and one timing uploaded again isn't another vote.
+        assert_eq!(pick(copy(1.0, 300), vec![copy(2.0, 0), copy(3.0, 90)]), 1.0);
+        assert_eq!(pick(copy(1.0, 1500), vec![copy(2.0, 0), copy(3.0, 0)]), 1.0);
+        // Another song's words, or none, say nothing about the timing.
+        let mut other = copy(2.0, 0);
+        other.synced_lyrics = other.synced_lyrics.map(|text| text.replace("line", "word"));
+        assert_eq!(pick(copy(1.0, 2800), vec![other]), 1.0);
+        assert_eq!(pick(Entry::default(), vec![copy(2.0, 0)]), 0.0);
     }
 
     #[test]
@@ -413,5 +607,14 @@ mod tests {
             let text = found.and_then(|l| l.synced).unwrap_or_default();
             assert!(!text.lines().any(|line| is_label(split_time(line).1)));
         }
+        // The exact entry marks where each line ends, about three seconds late.
+        let title = "keep me going (BIRDBRAIN)";
+        let found =
+            tauri::async_runtime::block_on(find(&http, title, "slayr", title, 130_000)).unwrap();
+        let lines = starts(&Entry {
+            synced_lyrics: found.and_then(|l| l.synced),
+            ..Entry::default()
+        });
+        assert!(lines[0].0 < 1000, "starts at {} ms", lines[0].0);
     }
 }
