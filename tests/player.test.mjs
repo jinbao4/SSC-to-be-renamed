@@ -32,7 +32,7 @@ async function withPlayer(run) {
 		removeAttribute(name) { if (name === "src") this.src = ""; }
 		webkitSetMediaKeys(keys) { this.webkitKeys = keys; }
 		pause() { this.paused = true; this.dispatchEvent(new Event("pause")); }
-		async play() { this.paused = false; this.dispatchEvent(new Event("play")); }
+		async play() { this.ended = false; this.paused = false; this.dispatchEvent(new Event("play")); }
 	}
 	class Keys {
 		createSession() {
@@ -407,6 +407,32 @@ test("returning to a song makes it the most recent and stale elements are discar
 		await player.play({ uri: "A" });
 		expect(songs[0].session.closed).toBe(1);
 		expect(player.error).toBeNull();
+	}));
+
+test("one song on repeat loops on the same element with just one unlock", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const answer = unlock(counts, session);
+		await player.play({ uri: "loop" });
+		const first = await playThrough(counts, session, answer);
+		const loads = counts.loads;
+		player.toggleRepeat();
+		for (let i = 0; i < 25; i++) {
+			Object.assign(audio, { ended: true, paused: true, currentTime: audio.duration });
+			audio.dispatchEvent(new Event("ended"));
+			await Bun.sleep(0);
+			expect(audio.currentTime).toBe(0);
+			expect(player.now.playing).toBe(true);
+			expect(player.positionMs).toBe(0);
+		}
+		expect(first.session.closed).toBeUndefined();
+		expect(counts.loads).toBe(loads);
+		expect(counts.sessions).toBe(1);
+		expect(counts.licenses).toBe(1);
+		expect(attempts()).toBe(1);
+		player.toggleRepeat();
+		Object.assign(audio, { ended: true, paused: true, currentTime: audio.duration });
+		audio.dispatchEvent(new Event("ended"));
+		expect(player.now.playing).toBe(false);
 	}));
 
 test("the queue comes back paused after a restart, for the same account only", async () => {
