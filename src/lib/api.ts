@@ -14,6 +14,9 @@ export const openSpotifyAccount = () => invoke<void>("open_spotify_account");
 // Boolean only: whether Marble holds a usable Spotify identity. No token crosses.
 export const authStatus = () => invoke<boolean>("auth_status");
 
+export type UnlockUsage = { count: number; hours: number; saved: boolean };
+export const unlockUsage = () => invoke<UnlockUsage>("unlock_usage");
+
 export const nowPlaying = () => invoke<NowPlaying | null>("now_playing");
 
 export const resolveMedia = (uri: string, quality: Quality) =>

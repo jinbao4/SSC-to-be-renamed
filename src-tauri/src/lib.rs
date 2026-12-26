@@ -7,6 +7,7 @@ mod playback_limit;
 mod playlist;
 mod session;
 mod state;
+mod unlocks;
 
 use commands::{catalog, library, lyrics, media};
 use tauri::Manager;
@@ -50,6 +51,7 @@ pub fn run() {
             commands::auth::spotify_playback_update,
             commands::auth::now_playing,
             commands::auth::auth_status,
+            unlocks::unlock_usage,
             media::resolve_media,
             media::fairplay_certificate,
             media::fairplay_license,

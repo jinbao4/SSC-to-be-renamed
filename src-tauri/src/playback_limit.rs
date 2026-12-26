@@ -1,5 +1,5 @@
 //! Keep playback requests quiet across track changes and app restarts.
-//! Only the retry timestamp and number of consecutive refusals are persisted.
+//! A separate timestamp history counts successful unlocks for Settings.
 use crate::error::{Error, Result};
 use reqwest::{
     StatusCode,
@@ -31,9 +31,10 @@ struct Wait {
 pub struct PlaybackLimit {
     file: Option<PathBuf>,
     wait: Mutex<Wait>,
+    unlocks: Mutex<crate::unlocks::History>,
 }
 
-fn millis(time: SystemTime) -> u64 {
+pub(crate) fn millis(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
@@ -174,8 +175,10 @@ impl PlaybackLimit {
             .and_then(|path| std::fs::read(path).ok())
             .and_then(|data| serde_json::from_slice(&data).ok())
             .unwrap_or_default();
+        let unlocks = crate::unlocks::History::load(file.as_deref(), millis(SystemTime::now()));
         Self {
             file,
+            unlocks: Mutex::new(unlocks),
             wait: Mutex::new(wait),
         }
     }
@@ -267,7 +270,14 @@ impl PlaybackLimit {
         result.map(|()| response)
     }
 
-    fn record(
+    pub(crate) fn usage(&self, now: SystemTime) -> Result<crate::unlocks::Usage> {
+        self.unlocks
+            .lock()
+            .map(|mut history| history.usage(millis(now)))
+            .map_err(|_| Error::Other("Unlock history is unavailable.".into()))
+    }
+
+    pub(crate) fn record(
         &self,
         stage: Stage,
         status: StatusCode,
@@ -290,6 +300,10 @@ impl PlaybackLimit {
         if status != StatusCode::TOO_MANY_REQUESTS {
             // Media lookups can still succeed while licenses are limited.
             if stage == Stage::License && status.is_success() {
+                // A counter failure must never break playback.
+                if let Ok(mut history) = self.unlocks.lock() {
+                    history.record(millis(now));
+                }
                 let mut wait = self.lock()?;
                 if wait.failures > 0 && (wait.estimated || wait.check(now).is_ok()) {
                     *wait = Wait::default();

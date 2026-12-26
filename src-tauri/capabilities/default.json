@@ -27,6 +27,7 @@
       "allow-sign-out",
       "allow-now-playing",
       "allow-auth-status",
+      "allow-unlock-usage",
       "allow-player-control",
       "allow-play-uri",
       "allow-resolve-media",

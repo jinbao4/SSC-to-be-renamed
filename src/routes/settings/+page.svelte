@@ -5,7 +5,7 @@
 	import Plus from "@lucide/svelte/icons/plus";
 	import RefreshCw from "@lucide/svelte/icons/refresh-cw";
 	import Settings2 from "@lucide/svelte/icons/settings-2";
-	import { openSpotifyAccount, signIn, errorText } from "$lib/api";
+	import { openSpotifyAccount, signIn, errorText, unlockUsage, type UnlockUsage } from "$lib/api";
 	import ProfileAvatar from "$lib/components/ProfileAvatar.svelte";
 	import SettingRow from "$lib/components/SettingRow.svelte";
 	import SpotifyIcon from "$lib/components/SpotifyIcon.svelte";
@@ -21,6 +21,42 @@
 	const card = "bg-card divide-border divide-y rounded-xl px-4 @lg:px-5";
 	const hint = "text-muted-foreground mt-1 text-sm leading-5";
 	const tab = "inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:bg-accent aria-[current=page]:bg-foreground aria-[current=page]:text-background";
+
+	let usage = $state<UnlockUsage | null>(null);
+	let unavailable = $state(false);
+	const playing = $derived(player.now?.playing);
+	const usageHint = $derived.by(() => {
+		if (unavailable) return "Marble couldn’t read the unlock count.";
+		if (!usage) return "Checking this Mac…";
+		const note = usage.count >= 35
+			? "Playback may be limited around 40 unlocks. Spotify hasn’t confirmed that estimate."
+			: "Estimated from successful requests by Marble on this Mac.";
+		return usage.saved ? note : note + " The count couldn’t be saved.";
+	});
+
+	// Refresh on playback changes and age out old entries while Settings is open.
+	$effect(() => {
+		if (!local) return;
+		void playing;
+		let active = true;
+		const refresh = async () => {
+			try {
+				const result = await unlockUsage();
+				if (active) {
+					usage = result;
+					unavailable = false;
+				}
+			} catch {
+				if (active) unavailable = true;
+			}
+		};
+		void refresh();
+		const timer = window.setInterval(refresh, 15_000);
+		return () => {
+			active = false;
+			window.clearInterval(timer);
+		};
+	});
 
 	async function account() {
 		try {
@@ -102,6 +138,14 @@
 		</section>
 		<h2 class="mt-7 mb-3 text-lg font-semibold">Playback</h2>
 		<section class={card}>
+			<SettingRow setting={{
+				label: usage ? `Song unlocks in the last ${usage.hours} hours` : "Recent song unlocks",
+				detail: usageHint,
+			}}>
+				<span class="bg-muted rounded-lg px-3 py-1.5 text-sm font-medium tabular-nums" aria-live="polite">
+					{unavailable ? "—" : usage?.count ?? "…"}
+				</span>
+			</SettingRow>
 			<SettingRow setting={{ preference: "autoAdvance", label: "Play next song", detail: "Continue through a playlist when the current song ends." }} />
 			<SettingRow setting={{ preference: "preload", label: "Prepare tracks in advance", detail: "Prepare songs when you point at or press them, and the next song in the last five seconds of playback." }} />
 			<SettingRow setting={{ preference: "rememberQueue", label: "Remember my queue", detail: "Reopen paused at the last Spotify song and position on this Mac. Private sessions and local files stay out. Turning this off clears the saved queue." }} />

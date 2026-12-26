@@ -80,6 +80,8 @@ No. You sign in on Spotify's own page inside the app.
 <summary>Why did my song stop with a 429?</summary>
 
 When Spotify gives a retry time, Marble waits and resumes automatically unless you pause it. Otherwise, Next, Previous and automatic advance select a song without requesting another unlock. Wait a little if you can, then press Play to try the selected song. Marble keeps up to five played songs in memory, including the current one. Those can play immediately while their sessions are still valid. Signing out or quitting releases them.
+
+Settings → Marble → Playback estimates how many unlocks succeeded on this Mac in the last three hours. At 35, a note explains that playback may be limited around 40. The window and threshold are estimates. Spotify hasn’t confirmed a quota. The counter only saves timestamps in `playback-unlocks.json` in the app cache. On first use it imports recent successes still present in Marble’s call log.
 </details>
 
 <details>
