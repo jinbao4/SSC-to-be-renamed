@@ -32,9 +32,6 @@
 	onMount(bindZoom);
 	$effect(() => void applyZoom(preferences.values.zoom).catch((error) => toast.error(errorText(error))));
 	onMount(() => watchWindow((error) => toast.error(errorText(error))));
-	onMount(() => bindMediaKeys((label) => toast(label, {
-		id: "ssc-media-key", description: player.now?.track.title, duration: 1800,
-	})));
 	$effect(() => player.applyAudioSettings());
 
 	// Pull Spotify library/home data once signed in (falls back to local recents).
@@ -62,6 +59,17 @@
 
 	// Derived, so it only fires when the song changes and not on every time update.
 	const playing = $derived(player.now?.track.uri);
+	const isPlaying = $derived(!!player.now?.playing);
+	$effect(() => {
+		const keys = bindMediaKeys((label) => toast(label, {
+			id: "ssc-media-key", description: untrack(() => player.now?.track.title), duration: 1800,
+		}));
+		$effect(() => {
+			void playing;
+			keys.show(untrack(() => player.now?.track), isPlaying);
+		});
+		return keys.stop;
+	});
 	$effect(() => {
 		if (playing && untrack(() => preferences.values.openNowPlaying)) ui.nowPlayingOpen = true;
 	});

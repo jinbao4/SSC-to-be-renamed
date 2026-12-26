@@ -771,6 +771,61 @@ test("autoplay continues with the same artist and a private session leaves no lo
 		}
 	}));
 
+test("with autoplay on, Next works on a single song but Back doesn't", () =>
+	withPlayer(async (player, audio, session, attempts) => {
+		const { preferences } = await import("../src/lib/preferences.svelte.ts");
+		const ipc = window.__TAURI_INTERNALS__;
+		const invoke = ipc.invoke;
+		let searches = 0;
+		ipc.invoke = (command, args) => {
+			if (command === "search") searches++;
+			return invoke(command, args);
+		};
+		try {
+			await player.play({ uri: "seed", artist: "Artist" });
+			expect([player.canSkip, player.canPrevious]).toEqual([false, false]);
+			await player.skip();
+			expect(player.now.track.uri).toBe("seed");
+			preferences.values.autoplay = true;
+			expect([player.canSkip, player.canPrevious]).toEqual([true, false]);
+			// On repeat, a single song has nowhere to go. It still loops when it ends.
+			player.toggleRepeat();
+			expect([player.canSkip, player.canGoBack, player.canNext]).toEqual([false, false, true]);
+			await player.skip();
+			expect([player.now.track.uri, searches]).toEqual(["seed", 0]);
+			player.toggleRepeat();
+			expect(player.canSkip).toBe(true);
+			// Pressing it twice only looks once, and starts one song.
+			const loaded = attempts();
+			await Promise.all([player.skip(), player.skip()]);
+			await Bun.sleep(0);
+			expect(player.now.track.uri).toBe("new");
+			expect([searches, attempts() - loaded]).toEqual([1, 1]);
+			expect(player.canGoBack).toBe(true);
+			// Nothing else by them is left, so it says so and the song plays on.
+			await player.skip();
+			expect(player.now.track.uri).toBe("new");
+			expect(player.error).toContain("another song by Artist");
+			expect(audio.paused).toBe(false);
+			// Choosing another song while it looks wins.
+			player.error = null;
+			await player.play({ uri: "seed", artist: "Artist" });
+			const looking = player.skip();
+			const chosen = player.play({ uri: "chosen", artist: "Someone" });
+			await Promise.all([looking, chosen]);
+			await Bun.sleep(0);
+			expect(player.now.track.uri).toBe("chosen");
+			// A playlist on repeat loops, so both buttons stay on.
+			await player.playList("mix", [{ uri: "A", artist: "A" }, { uri: "B", artist: "B" }]);
+			player.toggleRepeat();
+			expect([player.canSkip, player.canGoBack]).toEqual([true, true]);
+			player.signedOut();
+			expect(player.canSkip).toBe(false);
+		} finally {
+			preferences.values.autoplay = false;
+		}
+	}));
+
 test("local files crossfade without Spotify lookups, then streaming can resume", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
 		const { preferences } = await import("../src/lib/preferences.svelte.ts");
@@ -1119,4 +1174,53 @@ test("trying again during a suggested wait can unlock the song", () =>
 		await answer();
 		expect(counts.licenses).toBe(1);
 		expect(player.error).toBeNull();
+	}));
+
+test("the system's media controls get the song, its cover and working buttons", () =>
+	withPlayer(async (player, audio) => {
+		const { bindMediaKeys } = await import("../src/lib/mediaKeys.ts");
+		const previous = new Map(["navigator", "MediaMetadata"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+		const handlers = {};
+		const session = { metadata: null, playbackState: "none", setActionHandler(action, handler) {
+			if (action === "stop") throw new TypeError("unsupported");
+			handlers[action] = handler;
+		} };
+		Object.defineProperty(globalThis, "navigator", { configurable: true, value: { mediaSession: session } });
+		Object.defineProperty(globalThis, "MediaMetadata", { configurable: true, value: class { constructor(about) { Object.assign(this, about); } } });
+		window.addEventListener = window.removeEventListener = () => {};
+		try {
+			const keys = bindMediaKeys(() => {});
+			const song = (uri) => ({ uri, title: `Song ${uri}`, artist: "Someone", album: "Album", artwork: "https://i.scdn.co/image/x" });
+			await player.playList("mix", [song("A"), song("B")]);
+			keys.show(player.now.track, true);
+			expect(session.playbackState).toBe("playing");
+			expect(session.metadata).toEqual({
+				title: "Song A", artist: "Someone", album: "Album", artwork: [{ src: "https://i.scdn.co/image/x" }],
+			});
+			// WebKit drops the buttons between songs, so each one connects them again.
+			delete handlers.nexttrack;
+			handlers.previoustrack = null;
+			keys.show(player.now.track, true);
+			await handlers.nexttrack();
+			await Bun.sleep(0);
+			expect(player.now.track.uri).toBe("B");
+			await handlers.previoustrack();
+			await Bun.sleep(0);
+			expect(player.now.track.uri).toBe("A");
+			audio.readyState = 4;
+			handlers.seekto({ seekTime: 42 });
+			expect(player.positionMs).toBe(42_000);
+			keys.show({ ...player.now.track, artwork: null }, false);
+			expect(session.playbackState).toBe("paused");
+			expect(session.metadata.artwork).toEqual([]);
+			keys.show(undefined, false);
+			expect([session.playbackState, session.metadata]).toEqual(["none", null]);
+			keys.stop();
+			expect(Object.values(handlers).every((handler) => handler === null)).toBe(true);
+		} finally {
+			for (const [name, value] of previous) {
+				if (value) Object.defineProperty(globalThis, name, value);
+				else delete globalThis[name];
+			}
+		}
 	}));

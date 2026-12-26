@@ -89,6 +89,16 @@ class Player {
 	get shuffle() { return this.#queue.shuffled; }
 	get index() { return this.#queue.current?.sourceIndex ?? -1; }
 	get canNext() { return this.#queue.adjacent(1, this.repeat) >= 0; }
+	/** Whether Next does something. With autoplay on, it finds another song after the last one. */
+	get canSkip() { return !this.#looping && (this.canNext || this.#canContinue); }
+	get canGoBack() { return !this.#looping && this.canPrevious; }
+	/** A single song on repeat only ever leads back to itself. */
+	get #looping() { return this.repeat && this.#queue.items.length < 2; }
+	get #canContinue() {
+		const track = this.#queue.current?.track;
+		return preferences.values.autoplay && this.signedIn && !this.sessionInterrupted
+			&& !!track?.artist && !isLocal(track.uri);
+	}
 	get canPrevious() { return this.#queue.adjacent(-1, this.repeat) >= 0; }
 
 	// Wait for the confirmed profile. Do not overwrite a selection the user
@@ -291,6 +301,7 @@ class Player {
 	// The local HLS URL lasts 90s. Keep only four recent manifests, never audio or licenses.
 	#prepared = new Map<string, { until: number; quality: Quality; result: ReturnType<typeof resolveMedia> }>();
 	#nextPrepared = "";
+	#continuing = false;
 	#volume = $state(savedVolume());
 	get volume() { return this.#volume; }
 	#spotifyNow = $state<NowPlaying | null>(null);
@@ -613,26 +624,41 @@ class Player {
 		}
 		if (this.canNext) {
 			if (preferences.values.autoAdvance) void this.step(1, false);
-		} else if (preferences.values.autoplay && this.signedIn && this.#track && !isLocal(this.#track.uri)) {
-			void this.#continueArtist(this.#track);
+		} else if (this.#canContinue) {
+			void this.#continueArtist(false);
 		}
 	};
 
-	async #continueArtist(track: Track) {
-		const artist = track.artist?.split(", ")[0]?.trim();
-		if (!artist) return;
-		const request = ++this.#request;
+	/** The Next button. */
+	skip() {
+		if (!this.canSkip) return;
+		return this.canNext ? this.step(1) : this.#continueArtist(true);
+	}
+
+	// Add more songs by the same artist and play the first. The song that's on keeps playing meanwhile.
+	async #continueArtist(skipped: boolean) {
+		const artist = this.#queue.current?.track.artist.split(", ")[0]?.trim();
+		if (!artist || this.#continuing) return;
+		const queue = this.#queue;
+		const request = this.#request;
+		this.#continuing = true;
 		try {
 			const found = await search(artist);
-			if (request !== this.#request || !this.#audio?.ended || !preferences.values.autoplay || !this.signedIn || this.canNext) return;
+			// Anything the user did in the meantime wins.
+			if (request !== this.#request || queue !== this.#queue || !this.#canContinue || (!skipped && !this.#audio?.ended)) return;
 			const seen = new Set(this.#queue.items.map(({ track }) => track.uri));
 			const next = found.filter(t => !seen.has(t.uri) && t.artist.split(", ").includes(artist)
 				&& !(preferences.values.hideExplicitSearch && t.explicit));
-			if (!next.length) return;
+			if (!next.length) {
+				if (skipped) this.error = `Couldn’t find another song by ${artist}.`;
+				return;
+			}
 			this.#queue = this.#queue.add(next);
-			await this.step(1, false);
+			void this.step(1, false);
 		} catch (error) {
 			if (request === this.#request) this.error = errorText(error);
+		} finally {
+			this.#continuing = false;
 		}
 	}
 
