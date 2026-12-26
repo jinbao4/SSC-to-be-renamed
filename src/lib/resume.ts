@@ -1,3 +1,4 @@
+import { LIKED_URI } from "./collection";
 import { Queue, type QueueItem } from "./queue";
 import type { Playlist, Track } from "./types";
 
@@ -28,7 +29,7 @@ function picture(value: unknown) {
 // Persist display fields only. Local files, network locations for audio,
 // session material, and the user's play/pause intent never go into storage.
 function song(track: Track): Track | null {
-	if (!track || !text(track.uri, 128) || !/^spotify:track:[a-zA-Z0-9]+$/.test(track.uri) ||
+	if (!track || !text(track.uri, 128) || !/^spotify:(?:track|episode):[a-zA-Z0-9]+$/.test(track.uri) ||
 		!text(track.title, 1024) || !text(track.artist, 2048) || !text(track.album, 1024) ||
 		!Number.isSafeInteger(track.durationMs) || track.durationMs < 0 || track.durationMs > MAX_DURATION) return null;
 	const artists = Array.isArray(track.artists) ? track.artists
@@ -45,10 +46,12 @@ function song(track: Track): Track | null {
 }
 
 function origin(uri: unknown): string {
-	return typeof uri === "string" && /^spotify:(?:playlist|artist|album):[a-zA-Z0-9]{1,128}$/.test(uri) ? uri : "";
+	if (uri === LIKED_URI) return uri;
+	return typeof uri === "string" && /^spotify:(?:playlist|artist|album|show):[a-zA-Z0-9]{1,128}$/.test(uri) ? uri : "";
 }
 
 function source(playlist: Playlist | null, uri: string): Playlist | null {
+	if (uri === LIKED_URI && playlist?.uri === uri) return { uri, name: "Liked Songs", description: "", image: "/liked-songs.svg" };
 	if (!uri.startsWith("spotify:playlist:") || !playlist || playlist.uri !== uri || !text(playlist.name, 512)) return null;
 	return { uri, name: playlist.name, description: "", image: picture(playlist.image) };
 }

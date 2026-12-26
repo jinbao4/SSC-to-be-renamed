@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LikeButton from "$lib/components/LikeButton.svelte";
 	import Clock3 from "@lucide/svelte/icons/clock-3";
 	import Pause from "@lucide/svelte/icons/pause";
 	import Play from "@lucide/svelte/icons/play";
@@ -18,7 +19,7 @@
 {#if album}
 	<div class="text-muted-foreground mb-2 flex items-center gap-3 border-b px-2 pb-2 text-sm">
 		<span class="w-6 text-center">#</span><span class="flex-1">Title</span>
-		<Clock3 class="size-4" aria-label="Duration" />
+		<Clock3 class="mr-11 size-4" aria-label="Duration" />
 	</div>
 {/if}
 <ol>
@@ -51,6 +52,7 @@
 				</span>
 			{/if}
 			<span class="text-muted-foreground pointer-events-none relative w-10 text-right tabular-nums">{formatTime(track.durationMs)}</span>
+			<LikeButton {track} />
 		</li>
 	{/each}
 </ol>

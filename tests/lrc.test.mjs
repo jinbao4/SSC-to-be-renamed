@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeLine, formatTime, parseLrc, singingPace, timeWords } from "../src/lib/lrc.ts";
+import { activeLine, cue, formatTime, parseLrc, singingPace, timeWords } from "../src/lib/lrc.ts";
 
 test("parses, sorts and repeats timed lines", () => {
 	assert.deepEqual(parseLrc("[ar:Someone]\n[00:12.50]two\n[00:01.2][01:00.123]one\n"), [
@@ -65,4 +65,17 @@ test("tells background voices from the main one", () => {
 	assert.equal(voices("(Breaking it off)"), "-Breaking -it -off");
 	assert.equal(voices("(ooh"), "-ooh");
 	assert.equal(voices("friend(s) again"), "friend(s) again");
+});
+
+test("lines and words light up just before they're sung", () => {
+	const lines = parseLrc("[00:10.00]one two\n[00:20.00]three");
+	const words = lines.map((line, i) => timeWords(line, lines[i + 1]?.timeMs ?? Infinity));
+	expect(cue(lines, words, 9000)).toEqual({ active: -1, sung: 0, waitMs: 700 });
+	// The line gets ready first, then its words.
+	expect(cue(lines, words, 9700)).toEqual({ active: 0, sung: 0, waitMs: 200 });
+	expect(cue(lines, words, 9900).sung).toBe(1);
+	expect(cue(lines, words, words[0][1].startMs - 100).sung).toBe(2);
+	expect(cue(lines, words, 19_700).active).toBe(1);
+	expect(cue(lines, words, 20_000).waitMs).toBe(Infinity);
+	expect(cue([], [], 0)).toEqual({ active: -1, sung: 0, waitMs: Infinity });
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LikeButton from "$lib/components/LikeButton.svelte";
 	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import ArtistLinks from "$lib/components/ArtistLinks.svelte";
 	import { goto } from "$app/navigation";
@@ -66,6 +67,7 @@
 				<p class="truncate text-sm font-medium">{now.track.title}</p>
 				<p class="text-muted-foreground truncate text-xs">{#if now.track.explicit}<ExplicitBadge />{/if}<ArtistLinks track={now.track} /></p>
 			</div>
+			<LikeButton track={now.track} />
 		{/if}
 	</div>
 
@@ -132,6 +134,7 @@
 	<div class="flex items-center justify-end gap-1">
 		<IconButton
 			label="Lyrics"
+			disabled={!onLyrics && now?.track.uri.startsWith("spotify:episode:")}
 			aria-pressed={onLyrics}
 			onclick={() => (onLyrics ? history.back() : goto("/lyrics"))}><MicVocal /></IconButton
 		>

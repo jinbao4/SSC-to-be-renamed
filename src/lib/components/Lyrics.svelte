@@ -21,7 +21,7 @@
 	import { onDestroy, untrack } from "svelte";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { errorText } from "$lib/api";
-	import { activeLine, parseLrc, singingPace, timeWords, type LyricWord } from "$lib/lrc";
+	import { cue, parseLrc, singingPace, timeWords, type LyricWord } from "$lib/lrc";
 	import { player } from "$lib/player.svelte";
 	import { cn } from "$lib/utils";
 
@@ -64,22 +64,20 @@
 	$effect(() => {
 		const position = player.positionMs;
 		const since = performance.now();
-		let next: ReturnType<typeof setTimeout>;
+		let timeout: ReturnType<typeof setTimeout>;
 		let frame = 0;
 		function tick() {
 			const now = player.playheadMs() ?? position + (playing ? performance.now() - since : 0);
-			const index = activeLine(lines, now);
-			active = index;
-			sung = index < 0 ? 0 : words[index].filter((word) => word.startMs <= now).length;
-			if (!playing) return;
+			const next = cue(lines, words, now);
+			active = next.active;
+			sung = next.sung;
 			// Sleep until the next word or line. The audio is asked again each time, so it stays in step.
 			// Waiting for a frame as well means nothing runs while the window is hidden.
-			const due = Math.min(words[index]?.[sung]?.startMs ?? Infinity, lines[index + 1]?.timeMs ?? Infinity);
-			if (due !== Infinity) next = setTimeout(() => (frame = requestAnimationFrame(tick)), Math.max(0, due - now));
+			if (playing && next.waitMs !== Infinity) timeout = setTimeout(() => (frame = requestAnimationFrame(tick)), next.waitMs);
 		}
 		if (lines.length) tick();
 		return () => {
-			clearTimeout(next);
+			clearTimeout(timeout);
 			cancelAnimationFrame(frame);
 		};
 	});

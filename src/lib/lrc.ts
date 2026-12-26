@@ -104,3 +104,17 @@ export function timeWords(line: LyricLine, nextMs: number, beatMs = BEAT_MS): Ly
 		return timed;
 	});
 }
+
+// A line takes a moment to fade in and scroll up, so it starts early to be ready when it's sung.
+const LINE_LEAD_MS = 300;
+// Light needs a head start too, or a word looks late.
+const WORD_LEAD_MS = 100;
+
+/** The line and how many of its words to light up now, and how long until that changes. */
+export function cue(lines: LyricLine[], words: LyricWord[][], nowMs: number) {
+	const active = activeLine(lines, nowMs + LINE_LEAD_MS);
+	const sung = active < 0 ? 0 : words[active].filter((word) => word.startMs <= nowMs + WORD_LEAD_MS).length;
+	const nextWord = (words[active]?.[sung]?.startMs ?? Infinity) - WORD_LEAD_MS;
+	const nextLine = (lines[active + 1]?.timeMs ?? Infinity) - LINE_LEAD_MS;
+	return { active, sung, waitMs: Math.max(0, Math.min(nextWord, nextLine) - nowMs) };
+}
