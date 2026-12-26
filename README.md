@@ -24,8 +24,8 @@ A standalone Spotify client built with Rust and Tauri and Svelte.
 ## Hopes and dreams
 
 - [x] A real name
-- [ ] Artist and album pages
-- [ ] A queue
+- [x] Artist and album pages
+- [x] A queue
 - [ ] Liked Songs
 - [ ] Podcasts
 - [ ] Picking which device plays
