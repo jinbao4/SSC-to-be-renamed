@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { UserRound } from "@lucide/svelte";
+	import UserRound from "@lucide/svelte/icons/user-round";
 	import { spotifyData } from "$lib/spotifyData.svelte";
 	let { size = "size-9" }: { size?: string } = $props();
 	const profile = $derived(spotifyData.profile);

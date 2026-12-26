@@ -1,7 +1,9 @@
 <script lang="ts">
 	import QueueActions from "$lib/components/QueueActions.svelte";
 	import { page } from "$app/state";
-	import { Library, Trash2, FolderOpen } from "@lucide/svelte";
+	import Library from "@lucide/svelte/icons/library";
+	import Trash2 from "@lucide/svelte/icons/trash-2";
+	import FolderOpen from "@lucide/svelte/icons/folder-open";
 	import { playTrack, prepareTrack } from "$lib/actions";
 	import Artwork from "$lib/components/Artwork.svelte";
 	import IconButton from "$lib/components/IconButton.svelte";

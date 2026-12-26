@@ -1,5 +1,11 @@
 <script lang="ts">
-	import { ArrowDown, ArrowUp, Ellipsis, ListEnd, ListPlus, ListStart, Trash2 } from "@lucide/svelte";
+	import ArrowDown from "@lucide/svelte/icons/arrow-down";
+	import ArrowUp from "@lucide/svelte/icons/arrow-up";
+	import Ellipsis from "@lucide/svelte/icons/ellipsis";
+	import ListEnd from "@lucide/svelte/icons/list-end";
+	import ListPlus from "@lucide/svelte/icons/list-plus";
+	import ListStart from "@lucide/svelte/icons/list-start";
+	import Trash2 from "@lucide/svelte/icons/trash-2";
 	import { toast } from "svelte-sonner";
 	import * as Menu from "$lib/components/ui/dropdown-menu";
 	import { player } from "$lib/player.svelte";
@@ -7,6 +13,11 @@
 	import { ui } from "$lib/ui.svelte";
 
 	let { track, at, class: className = "" }: { track: Track; at?: number; class?: string } = $props();
+
+	// A long list has a menu on every row, so each one is only built when it's first opened.
+	let used = $state(false);
+	let open = $state(false);
+	const look = $derived(`text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:ring-ring/50 data-[state=open]:bg-foreground/10 grid size-8 shrink-0 place-items-center rounded-lg outline-none focus-visible:ring-3 ${className}`);
 
 	function add(next: boolean) {
 		player.enqueue(track, next);
@@ -17,11 +28,24 @@
 	}
 </script>
 
-<Menu.Root>
+{#if !used}
+	<button
+		type="button"
+		aria-label={`Queue options for ${track.title}`}
+		aria-haspopup="menu"
+		aria-expanded="false"
+		title="Queue options"
+		class={look}
+		onclick={() => (used = open = true)}
+	>
+		<Ellipsis class="size-4.5" />
+	</button>
+{:else}
+<Menu.Root bind:open>
 	<Menu.Trigger
 		aria-label={`Queue options for ${track.title}`}
 		title="Queue options"
-		class="text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:ring-ring/50 data-[state=open]:bg-foreground/10 grid size-8 shrink-0 place-items-center rounded-lg outline-none focus-visible:ring-3 {className}"
+		class={look}
 	>
 		<Ellipsis class="size-4.5" />
 	</Menu.Trigger>
@@ -41,3 +65,4 @@
 		{/if}
 	</Menu.Content>
 </Menu.Root>
+{/if}

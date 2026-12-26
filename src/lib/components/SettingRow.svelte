@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, type Snippet } from "svelte";
-	import { ArrowUpRight } from "@lucide/svelte";
+	import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
 	import { toast } from "svelte-sonner";
 	import { changeStartup, desktop, errorText, openSpotifySettings, startupEnabled } from "$lib/api";
 	import { Button } from "$lib/components/ui/button";

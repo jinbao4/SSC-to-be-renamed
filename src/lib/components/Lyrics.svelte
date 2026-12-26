@@ -64,16 +64,24 @@
 	$effect(() => {
 		const position = player.positionMs;
 		const since = performance.now();
+		let next: ReturnType<typeof setTimeout>;
 		let frame = 0;
 		function tick() {
 			const now = player.playheadMs() ?? position + (playing ? performance.now() - since : 0);
 			const index = activeLine(lines, now);
 			active = index;
 			sung = index < 0 ? 0 : words[index].filter((word) => word.startMs <= now).length;
-			if (playing) frame = requestAnimationFrame(tick);
+			if (!playing) return;
+			// Sleep until the next word or line. The audio is asked again each time, so it stays in step.
+			// Waiting for a frame as well means nothing runs while the window is hidden.
+			const due = Math.min(words[index]?.[sung]?.startMs ?? Infinity, lines[index + 1]?.timeMs ?? Infinity);
+			if (due !== Infinity) next = setTimeout(() => (frame = requestAnimationFrame(tick)), Math.max(0, due - now));
 		}
 		if (lines.length) tick();
-		return () => cancelAnimationFrame(frame);
+		return () => {
+			clearTimeout(next);
+			cancelAnimationFrame(frame);
+		};
 	});
 
 	$effect(() => {

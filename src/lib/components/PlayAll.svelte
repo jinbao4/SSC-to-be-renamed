@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { Pause, Play } from "@lucide/svelte";
+	import Pause from "@lucide/svelte/icons/pause";
+	import Play from "@lucide/svelte/icons/play";
 	import { prepareTrack } from "$lib/actions";
 	import type { TrackSet } from "$lib/trackSet.svelte";
 

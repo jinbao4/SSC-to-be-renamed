@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Music } from "@lucide/svelte";
+	import Music from "@lucide/svelte/icons/music";
 	import { cn } from "$lib/utils";
 
 	let { src, alt = "", class: className }: { src?: string | null; alt?: string; class?: string } = $props();

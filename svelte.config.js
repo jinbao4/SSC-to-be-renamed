@@ -12,6 +12,8 @@ const config = {
     adapter: adapter({
       fallback: "index.html",
     }),
+    // One file opens faster than dozens when they all come from the app itself.
+    output: { bundleStrategy: "single" },
   },
 };
 

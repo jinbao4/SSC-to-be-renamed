@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { ArrowUpRight, Minus, Plus, RefreshCw, Settings2 } from "@lucide/svelte";
+	import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
+	import Minus from "@lucide/svelte/icons/minus";
+	import Plus from "@lucide/svelte/icons/plus";
+	import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+	import Settings2 from "@lucide/svelte/icons/settings-2";
 	import { openSpotifyAccount, signIn, errorText } from "$lib/api";
 	import ProfileAvatar from "$lib/components/ProfileAvatar.svelte";
 	import SettingRow from "$lib/components/SettingRow.svelte";

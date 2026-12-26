@@ -1,5 +1,8 @@
 <script lang="ts">
-	import { Clock3, Pause, Play, Volume2 } from "@lucide/svelte";
+	import Clock3 from "@lucide/svelte/icons/clock-3";
+	import Pause from "@lucide/svelte/icons/pause";
+	import Play from "@lucide/svelte/icons/play";
+	import Volume2 from "@lucide/svelte/icons/volume-2";
 	import { prepareTrack } from "$lib/actions";
 	import AlbumLink from "$lib/components/AlbumLink.svelte";
 	import ArtistLinks from "$lib/components/ArtistLinks.svelte";

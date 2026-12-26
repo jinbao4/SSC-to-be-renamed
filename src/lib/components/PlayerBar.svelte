@@ -3,20 +3,18 @@
 	import ArtistLinks from "$lib/components/ArtistLinks.svelte";
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
-	import {
-		LoaderCircle,
-		ListMusic,
-		MicVocal,
-		PanelRight,
-		Pause,
-		Play,
-		Repeat,
-		Shuffle,
-		SkipBack,
-		SkipForward,
-		Volume2,
-		VolumeX,
-	} from "@lucide/svelte";
+	import LoaderCircle from "@lucide/svelte/icons/loader-circle";
+	import ListMusic from "@lucide/svelte/icons/list-music";
+	import MicVocal from "@lucide/svelte/icons/mic-vocal";
+	import PanelRight from "@lucide/svelte/icons/panel-right";
+	import Pause from "@lucide/svelte/icons/pause";
+	import Play from "@lucide/svelte/icons/play";
+	import Repeat from "@lucide/svelte/icons/repeat";
+	import Shuffle from "@lucide/svelte/icons/shuffle";
+	import SkipBack from "@lucide/svelte/icons/skip-back";
+	import SkipForward from "@lucide/svelte/icons/skip-forward";
+	import Volume2 from "@lucide/svelte/icons/volume-2";
+	import VolumeX from "@lucide/svelte/icons/volume-x";
 	import { prepareTrack } from "$lib/actions";
 	import Ambience from "$lib/components/Ambience.svelte";
 	import Artwork from "$lib/components/Artwork.svelte";

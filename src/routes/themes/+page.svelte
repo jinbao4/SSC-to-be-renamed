@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { Check, Search, Sparkles } from "@lucide/svelte";
+	import Check from "@lucide/svelte/icons/check";
+	import Search from "@lucide/svelte/icons/search";
+	import Sparkles from "@lucide/svelte/icons/sparkles";
 	import { Input } from "$lib/components/ui/input";
 	import { themeVars, type Theme } from "$lib/theme";
 	import { builtIn, spicetify, themes } from "$lib/themes.svelte";

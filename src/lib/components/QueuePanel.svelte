@@ -1,5 +1,8 @@
 <script lang="ts">
-	import { ListMusic, Pause, Play, X } from "@lucide/svelte";
+	import ListMusic from "@lucide/svelte/icons/list-music";
+	import Pause from "@lucide/svelte/icons/pause";
+	import Play from "@lucide/svelte/icons/play";
+	import X from "@lucide/svelte/icons/x";
 	import Artwork from "$lib/components/Artwork.svelte";
 	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import IconButton from "$lib/components/IconButton.svelte";

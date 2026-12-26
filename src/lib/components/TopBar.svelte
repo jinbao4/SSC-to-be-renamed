@@ -1,7 +1,13 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
-	import { ChevronLeft, ChevronRight, House, LogIn, PanelLeft, Search, X } from "@lucide/svelte";
+	import ChevronLeft from "@lucide/svelte/icons/chevron-left";
+	import ChevronRight from "@lucide/svelte/icons/chevron-right";
+	import House from "@lucide/svelte/icons/house";
+	import LogIn from "@lucide/svelte/icons/log-in";
+	import PanelLeft from "@lucide/svelte/icons/panel-left";
+	import Search from "@lucide/svelte/icons/search";
+	import X from "@lucide/svelte/icons/x";
 	import { getCurrentWindow } from "@tauri-apps/api/window";
 	import { desktop, errorText, signIn } from "$lib/api";
 	import IconButton from "$lib/components/IconButton.svelte";

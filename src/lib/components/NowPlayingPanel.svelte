@@ -3,7 +3,7 @@
 	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
-	import { X } from "@lucide/svelte";
+	import X from "@lucide/svelte/icons/x";
 	import ArtistLinks from "$lib/components/ArtistLinks.svelte";
 	import Cover from "$lib/components/Cover.svelte";
 	import Lyrics from "$lib/components/Lyrics.svelte";

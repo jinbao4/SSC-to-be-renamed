@@ -1,7 +1,7 @@
 <script lang="ts">
 	import QueueActions from "$lib/components/QueueActions.svelte";
 	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
-	import { Play } from "@lucide/svelte";
+	import Play from "@lucide/svelte/icons/play";
 	import { playTrack, prepareTrack } from "$lib/actions";
 	import Artwork from "$lib/components/Artwork.svelte";
 	import { player } from "$lib/player.svelte";

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronRight } from "@lucide/svelte";
+	import ChevronRight from "@lucide/svelte/icons/chevron-right";
 	import Artwork from "$lib/components/Artwork.svelte";
 	import PlaylistCard from "$lib/components/PlaylistCard.svelte";
 	import PlaylistTile from "$lib/components/PlaylistTile.svelte";

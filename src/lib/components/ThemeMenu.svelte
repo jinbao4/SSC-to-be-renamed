@@ -1,5 +1,9 @@
 <script lang="ts">
-	import { FileUp, LayoutGrid, Palette, Sparkles, Trash2 } from "@lucide/svelte";
+	import FileUp from "@lucide/svelte/icons/file-up";
+	import LayoutGrid from "@lucide/svelte/icons/layout-grid";
+	import Palette from "@lucide/svelte/icons/palette";
+	import Sparkles from "@lucide/svelte/icons/sparkles";
+	import Trash2 from "@lucide/svelte/icons/trash-2";
 	import { goto } from "$app/navigation";
 	import { toast } from "svelte-sonner";
 	import { errorText } from "$lib/api";
