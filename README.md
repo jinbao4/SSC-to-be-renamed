@@ -79,7 +79,7 @@ No. You sign in on Spotify's own page inside the app.
 <details>
 <summary>Why did my song stop with a 429?</summary>
 
-Spotify refused to start it. Marble suggests a wait, but you can press Play to try sooner.
+Spotify refused to unlock it and usually doesn't say how long to wait. Press Play to try again later.
 </details>
 
 <details>

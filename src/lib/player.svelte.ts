@@ -222,20 +222,13 @@ class Player {
 	#missedKey = false;
 	#restoreSeek = false;
 
-	get retrySeconds() { return this.#waiting ? this.#remainingWait : 0; }
+	/** Only counts down a wait that Spotify gave. */
+	get retrySeconds() { return this.#waiting && !this.#estimated ? this.#remainingWait : 0; }
 	get autoResume() { return this.#waiting === "auto"; }
-	/** Marble only suggests this wait, so the user can try again before it ends. */
-	get canTryNow() { return this.#waiting !== null && this.#estimated && this.#remainingWait > 0; }
-
-	tryNow() {
-		if (!this.canTryNow) return;
-		this.#automaticAttempts = 0;
-		return this.#playCurrent();
-	}
 
 	// Rust enforces a wait that Spotify gave, even across restarts. Check it here
 	// too, before changing the queue or pausing a loaded song. A wait that Marble
-	// estimated only holds off automatic attempts and early lookups.
+	// estimated only holds off early lookups.
 	#rememberLimit(error: unknown) {
 		const reason = toAppError(error);
 		if (reason.kind !== "playback_limited") return;
@@ -266,8 +259,9 @@ class Player {
 			return;
 		}
 		this.#rememberLimit(error);
-		this.#waiting = this.#pausedByUser || this.#automaticAttempts >= 3 ? "paused" : "auto";
-		const message = this.#estimated ? (this.autoResume ? " Marble will also try again by itself." : "")
+		// Trying again by itself has never worked without a wait from Spotify, so leave it to the user.
+		this.#waiting = this.#estimated || this.#pausedByUser || this.#automaticAttempts >= 3 ? "paused" : "auto";
+		const message = this.#estimated ? ""
 			: this.autoResume ? " Playback will resume automatically." : " Press Play after the wait.";
 		this.#fail(errorText(error) + message);
 	}
@@ -737,8 +731,7 @@ class Player {
 				return;
 			}
 			this.#closeLocal();
-			// Close this song before asking for the next one. If Spotify still sees one open,
-			// it refuses the next with a 429, so never keep a song loaded for later.
+			// Close this song before asking for the next one.
 			this.#resetSessions();
 			this.#failed = false;
 			this.applyAudioSettings();

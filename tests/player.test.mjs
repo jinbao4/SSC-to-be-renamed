@@ -134,7 +134,7 @@ test("a license 429 resumes once at the interrupted position and keeps the queue
 		ipc.invoke = async (command, args) => {
 			if (command !== "fairplay_license") return invoke(command, args);
 			licenses++;
-			throw { kind: "playback_limited", message: { seconds: 60, estimated: true } };
+			throw { kind: "playback_limited", message: { seconds: 60, estimated: false } };
 		};
 		try {
 			Date.now = () => now;
@@ -491,15 +491,17 @@ test("a song ending moves on without the skip pause", () =>
 		expect(counts.pauses).toBeUndefined();
 	}));
 
-test("a 429 suggests a wait unless Spotify gave one", async () => {
+test("a 429 only gives a time when Spotify did", async () => {
 	const { errorText } = await import("../src/lib/api.ts");
 	const text = (estimated) => errorText({ kind: "playback_limited", message: { seconds: 900, estimated } });
-	expect(text(true)).toContain("about 15 minutes, but you can press Play");
+	expect(text(true)).toContain("didn’t say how long to wait. Press Play");
+	expect(text(true)).not.toMatch(/minute|second/);
 	expect(text(false)).toContain("asked Marble to wait until");
 });
 
-test("a suggested wait never stops the user from trying", () =>
+test("without a wait from Spotify, only the user tries again", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
+		const original = Date.now;
 		const ipc = window.__TAURI_INTERNALS__;
 		const invoke = ipc.invoke;
 		let refuse = true;
@@ -511,27 +513,29 @@ test("a suggested wait never stops the user from trying", () =>
 			return answer;
 		};
 		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
-		expect(player.autoResume).toBe(true);
-		expect(player.canTryNow).toBe(true);
-		expect(player.error).toContain("30 seconds");
-		// Nothing is asked for until the user does.
-		counts.tick();
-		await Bun.sleep(0);
+		expect(player.autoResume).toBe(false);
+		expect(player.retrySeconds).toBe(0);
+		expect(player.error).toContain("429");
+		// Nothing is asked for until the user does, however long that takes.
+		try {
+			Date.now = () => original() + 3_600_000;
+			counts.tick();
+			await Bun.sleep(0);
+		} finally { Date.now = original; }
 		expect(attempts()).toBe(1);
-		await player.tryNow();
+		player.send({ action: "seek", value: 8000 });
+		player.send({ action: "toggle" });
+		await Bun.sleep(0);
 		expect(attempts()).toBe(2);
-		expect(player.canTryNow).toBe(true);
-		// Another song can be tried too, and so can this one after cancelling.
+		expect(player.positionMs).toBe(8000);
+		// Another song can be tried too.
 		await player.step(1);
 		expect(attempts()).toBe(3);
 		expect(player.now.track.uri).toBe("B");
-		player.send({ action: "toggle" });
-		expect(player.autoResume).toBe(false);
 		refuse = false;
 		player.send({ action: "toggle" });
 		await Bun.sleep(0);
 		expect(attempts()).toBe(4);
-		expect(player.canTryNow).toBe(false);
 		expect(player.error).toBeNull();
 	}));
 
@@ -539,8 +543,8 @@ test("a wait that Spotify gave is still kept", () =>
 	withPlayer(async (player, audio, session, attempts) => {
 		await player.play({ uri: "limited" });
 		expect(player.autoResume).toBe(true);
-		expect(player.canTryNow).toBe(false);
-		await player.tryNow();
+		expect(player.retrySeconds).toBeGreaterThan(0);
+		await player.play({ uri: "limited" });
 		expect(attempts()).toBe(1);
 	}));
 
@@ -1150,7 +1154,7 @@ test("a song that's already unlocked keeps playing when the session ends", () =>
 		expect(player.error).toBeNull();
 	}));
 
-test("trying again during a suggested wait can unlock the song", () =>
+test("pressing Play after a refusal can unlock the song", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
 		const answer = unlock(counts, session);
 		const ipc = window.__TAURI_INTERNALS__;
@@ -1166,9 +1170,10 @@ test("trying again during a suggested wait can unlock the song", () =>
 		needKey(audio);
 		await Bun.sleep(0);
 		await answer();
-		expect(player.canTryNow).toBe(true);
+		expect(player.autoResume).toBe(false);
 		refuse = false;
-		await player.tryNow();
+		player.send({ action: "toggle" });
+		await Bun.sleep(0);
 		needKey(audio);
 		await Bun.sleep(0);
 		await answer();
