@@ -79,7 +79,13 @@ No. You sign in on Spotify's own page inside the app.
 <details>
 <summary>Why did my song stop with a 429?</summary>
 
-Spotify limits how often songs can start. Wait for the time SSC shows and try again.
+Spotify limits how often songs can start. SSC suggests a wait, but you can press Play to try sooner.
+</details>
+
+<details>
+<summary>Why did SSC ask me to sign in again?</summary>
+
+Spotify ends a sign-in after a while. SSC opens Spotify's sign-in page once to continue, and your queue stays where it was.
 </details>
 
 <details>
