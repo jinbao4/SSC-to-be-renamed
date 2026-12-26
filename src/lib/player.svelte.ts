@@ -75,6 +75,8 @@ interface KeptSong {
 	source: number;
 }
 
+const SESSION_NOTICE = "Your Spotify session ended. Sign in again to continue.";
+
 class Player {
 	now = $state<NowPlaying | null>(null);
 	error = $state<string | null>(null);
@@ -82,6 +84,7 @@ class Player {
 	signedIn = $state(false);
 	checkingSession = $state(true);
 	#authGeneration = 0;
+	sessionInterrupted = $state(false);
 	buffering = $state(false);
 
 	#queue = $state(new Queue());
@@ -105,7 +108,9 @@ class Player {
 	// Wait for the confirmed profile. Do not overwrite a selection the user
 	// made while the profile was loading, or start playback just by launching.
 	connectAccount(account: string) {
-		if (!account || !this.signedIn || this.#account === account) return;
+		if (!account || !this.signedIn) return;
+		this.sessionInterrupted = false;
+		if (this.#account === account) return;
 		if (this.#account) this.#resetPlayback();
 		this.#account = account;
 		if (!preferences.values.rememberQueue || preferences.privateSession) return;
@@ -219,6 +224,8 @@ class Player {
 	#waiting = $state<"auto" | "paused" | null>(null);
 	#automaticAttempts = 0;
 	#pausedByUser = false;
+	// The song asked for its license while paused. WebKit only asks once per load.
+	#missedKey = false;
 	#restoreSeek = false;
 
 	get retrySeconds() { return this.#waiting ? this.#remainingWait : 0; }
@@ -238,8 +245,12 @@ class Player {
 	#rememberLimit(error: unknown) {
 		const reason = toAppError(error);
 		if (reason.kind !== "playback_limited") return;
-		this.#retryAt = Math.max(this.#retryAt, Date.now() + reason.message.seconds * 1000);
-		this.#estimated = reason.message.estimated;
+		const { seconds, estimated } = reason.message;
+		const deadline = Date.now() + seconds * 1000;
+		if (deadline >= this.#retryAt || (this.#estimated && !estimated)) {
+			this.#retryAt = deadline;
+			this.#estimated = estimated;
+		}
 		this.#updateWait();
 	}
 
@@ -251,7 +262,12 @@ class Player {
 	// lookup can extend the cooldown without starting a song on its own.
 	#requestFailed(error: unknown, prefix = "") {
 		if (this.#failed) return;
-		if (toAppError(error).kind !== "playback_limited") {
+		const reason = toAppError(error);
+		if (reason.kind === "session_ended") {
+			this.#interruptSession(true);
+			return;
+		}
+		if (reason.kind !== "playback_limited") {
 			this.#fail(prefix + errorText(error));
 			return;
 		}
@@ -270,11 +286,20 @@ class Player {
 		audio.currentTime = Number.isFinite(audio.duration) ? Math.min(seconds, audio.duration) : seconds;
 	};
 
+	// Local files and songs that are already loaded play without an account.
+	#needsSignIn(track: Track) {
+		return this.sessionInterrupted && !isLocal(track.uri) && !this.#isKept(track.uri);
+	}
+
 	#blocked(track: Track) {
+		if (this.#needsSignIn(track)) {
+			if (!this.signedIn) this.error = SESSION_NOTICE;
+			return true;
+		}
 		if (this.#estimated || this.autoResume || isLocal(track.uri) || this.#isKept(track.uri) || Date.now() >= this.#retryAt) return false;
 		if (!this.#failed && this.#track?.uri === track.uri && this.#audio?.src && !this.#audio.error) return false;
 		this.error = errorText({ kind: "playback_limited", message: {
-			seconds: (this.#retryAt - Date.now()) / 1000, estimated: false,
+			seconds: Math.ceil((this.#retryAt - Date.now()) / 1000), estimated: false,
 		} });
 		return true;
 	}
@@ -319,7 +344,7 @@ class Player {
 	}
 
 	prepare(track?: Track) {
-		if (Date.now() < this.#retryAt) return;
+		if (this.sessionInterrupted || Date.now() < this.#retryAt) return;
 		if (!preferences.values.preload || !track || !this.signedIn || this.#resolving || this.buffering) return;
 		if (isLocal(track.uri) || this.#track?.uri === track.uri || this.#isKept(track.uri)) return;
 		this.#lookup(track.uri);
@@ -357,7 +382,7 @@ class Player {
 	#swap(uri: string) {
 		const back = this.#isKept(uri) ? this.#kept.find((song) => song.uri === uri) : undefined;
 		const audio = this.#stream;
-		const keeping = preferences.values.keepSongs;
+		const keeping = preferences.values.keepPlayed;
 		const played = keeping && audio && this.#audio === audio && this.#track && this.#track.uri !== uri && !this.#failed
 			&& !audio.error && audio.readyState > 0 && this.#sessions.size > 0
 			&& (audio.currentTime > 0 || this.#returned);
@@ -437,12 +462,15 @@ class Player {
 			try {
 				const signedIn = await authStatus();
 				if (!current()) return;
-				if (signedIn !== this.signedIn) {
-					this.signedIn = signedIn;
-					if (!signedIn) {
-						this.#waiting = null;
-						this.#clearPrepared();
-					}
+				if (!signedIn && this.signedIn) {
+					this.#interruptSession();
+					return;
+				}
+				if (signedIn && !this.signedIn) {
+					this.signedIn = true;
+					if (this.error === SESSION_NOTICE) this.error = null;
+					// An account-bound queue stays parked until the profile is verified.
+					if (!this.#account) this.sessionInterrupted = false;
 				}
 				if (signedIn && this.autoResume && Date.now() >= this.#retryAt && this.#track) {
 					this.#automaticAttempts++;
@@ -470,6 +498,7 @@ class Player {
 			if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.#onHide);
 			window.clearInterval(syncInterval);
 			this.#account = null;
+			this.sessionInterrupted = false;
 			this.signedIn = false;
 			this.#resetPlayback();
 			if (this.#stream) this.#listen(this.#stream, false);
@@ -478,7 +507,43 @@ class Player {
 		};
 	}
 
+	// An involuntary session loss is not a logout. A song that's already unlocked
+	// plays to its end. Otherwise it's parked where it was. `refused` means the
+	// current song is the one that couldn't load.
+	#interruptSession(refused = false) {
+		if (this.sessionInterrupted && !this.signedIn && (!refused || this.#parked)) return;
+		const audio = this.#stream;
+		const unlocked = !refused && audio && audio === this.#audio && !this.#parked && !this.#failed
+			&& !this.#resolving && !this.#waiting && !audio.error && audio.readyState > 0
+			&& audio.currentTime > 0 && this.#sessions.size > 0;
+		this.sessionInterrupted = true;
+		this.#authGeneration++;
+		this.signedIn = false;
+		this.checkingSession = false;
+		this.#waiting = null;
+		this.#automaticAttempts = 0;
+		this.#clearPrepared();
+		this.#spotifyNow = null;
+		this.error = SESSION_NOTICE;
+		if (unlocked) return;
+		if (!this.#track || !isLocal(this.#track.uri)) {
+			this.checkpoint();
+			this.#request++;
+			this.#parked = Boolean(this.#track);
+			this.#failed = false;
+			this.#resolving = false;
+			this.buffering = false;
+			this.#stream?.pause();
+			this.#publish(false);
+		}
+		this.#resetSessions();
+		this.#returned = false;
+		this.#stream?.removeAttribute("src");
+		this.#stream?.load();
+	}
+
 	signedOut() {
+		this.sessionInterrupted = false;
 		this.#account = null;
 		this.#memory.clear();
 		this.#authGeneration++;
@@ -609,6 +674,17 @@ class Player {
 	#ended = () => {
 		this.#sync();
 		if (this.#resolving || this.#failed || !this.#audio?.ended) return;
+		const next = this.adjacent(1);
+		if (next && this.#needsSignIn(next)) {
+			if (!preferences.values.autoAdvance) return;
+			// Have the next song ready for when the user has signed in again.
+			this.#queue = this.#queue.at(this.#queue.adjacent(1, this.repeat));
+			this.#track = next;
+			this.positionMs = 0;
+			this.#parked = true;
+			this.#publish(false);
+			return;
+		}
 		if (this.canNext) {
 			if (preferences.values.autoAdvance) void this.step(1, false);
 		} else if (preferences.values.autoplay && this.signedIn && this.#track && !isLocal(this.#track.uri)) {
@@ -669,7 +745,7 @@ class Player {
 	// unavailable tracks, with at most one pass even when repeat is enabled.
 	async #playCurrent(direction: -1 | 0 | 1 = 0, remaining = this.#queue.items.length - 1, fade = 0, quick = false): Promise<void> {
 		const track = this.#queue.current?.track;
-		if (!track) return;
+		if (!track || this.#needsSignIn(track)) return;
 		const restoring = (this.#parked || this.#waiting !== null) && this.#track?.uri === track.uri;
 		this.#parked = false;
 		if (!restoring) this.#automaticAttempts = 0;
@@ -683,6 +759,7 @@ class Player {
 		}
 		this.#waiting = null;
 		this.#pausedByUser = false;
+		this.#missedKey = false;
 		// A second selection of the loaded track can use the existing audio element.
 		if (!restoring && this.#track?.uri === track.uri && !this.#failed && !this.#audio?.error) {
 			if (this.#resolving) return;
@@ -807,6 +884,11 @@ class Player {
 				if (!this.#blocked(this.#track)) void this.#playCurrent();
 			} else if (audio.paused || audio.ended) {
 				this.#pausedByUser = false;
+				if (this.#missedKey) {
+					this.#parked = true;
+					void this.#playCurrent();
+					return;
+				}
 				void audio.play().catch((error: unknown) => (this.error = errorText(error)));
 			} else {
 				this.#pausedByUser = true;
@@ -847,8 +929,10 @@ class Player {
 		if (!audio || !active || this.buffering || !this.canNext || audio.seeking) return;
 		const remaining = audio.duration - audio.currentTime;
 		if (this.#local) {
+			const next = this.adjacent(1);
 			if (preferences.values.crossfade && preferences.values.autoAdvance && !this.#outgoing
-				&& remaining > 0 && remaining <= 3 && audio.duration > 6 && this.adjacent(1)?.uri !== this.#track?.uri) {
+				&& remaining > 0 && remaining <= 3 && audio.duration > 6
+				&& isLocal(next?.uri) && next?.uri !== this.#track?.uri) {
 				this.#queue = this.#queue.at(this.#queue.adjacent(1, this.repeat));
 				void this.#playCurrent(1, this.#queue.items.length - 1, remaining);
 			}
@@ -910,7 +994,7 @@ class Player {
 	}
 
 	#onAudioError = () => {
-		if (this.#resolving) return;
+		if (this.#resolving || (this.sessionInterrupted && this.#parked)) return;
 		const code = this.#audio?.error?.code;
 		if (code === 3 && this.#sessions.size && !this.positionMs) {
 			this.#fail("WebKit could not decode the protected audio during FairPlay startup (media error 3).");
@@ -919,8 +1003,22 @@ class Player {
 		}
 	};
 
+	// A parked queue, a speculative lookup or a canceled selection cannot
+	// start protected playback. Ignore stale events during any cooldown.
+	#inactive(audio: WebKitAudio) {
+		return !this.#track || this.sessionInterrupted || this.#parked || this.#failed || this.#resolving ||
+			audio !== this.#audio || this.#waiting !== null || this.#pausedByUser ||
+			(!this.#estimated && Date.now() < this.#retryAt);
+	}
+
+	#skipKey(audio: WebKitAudio) {
+		if (!this.#inactive(audio)) return false;
+		if (audio === this.#audio && this.#pausedByUser) this.#missedKey = true;
+		return true;
+	}
+
 	async #onNeedKey(audio: WebKitAudio, event: WebKitNeedKeyEvent) {
-		if (this.#failed || this.#resolving || audio !== this.#audio) return;
+		if (this.#skipKey(audio)) return;
 		const source = this.#source;
 		try {
 			const init = new Uint8Array(event.initData);
@@ -962,7 +1060,7 @@ class Player {
 			this.#sessions.add(session);
 			const pending = new Set<Uint8Array>();
 			session.addEventListener("webkitkeymessage", async (message) => {
-				if (source !== this.#source) return;
+				if (source !== this.#source || this.#skipKey(audio)) return;
 				const challenge = new Uint8Array((message as WebKitKeyMessageEvent).message);
 				for (const sent of pending) {
 					if (sent.length === challenge.length && sent.every((value, i) => value === challenge[i])) return;

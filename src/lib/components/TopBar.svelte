@@ -10,6 +10,7 @@
 	import { Button } from "$lib/components/ui/button";
 	import { preferences } from "$lib/preferences.svelte";
 	import { player } from "$lib/player.svelte";
+	import { spotifyData } from "$lib/spotifyData.svelte";
 	import { ui } from "$lib/ui.svelte";
 
 	let input = $state<HTMLInputElement>();
@@ -104,8 +105,16 @@
 			<span class="text-muted-foreground text-xs" role="status">Connecting…</span>
 		{:else if !player.signedIn}
 			<Button size="lg" class="hover:bg-primary-active px-4" onclick={() => run(signIn)}>
-				<LogIn />Sign in
+				<LogIn />{player.sessionInterrupted ? "Sign in again" : "Sign in"}
 			</Button>
+		{:else if player.sessionInterrupted}
+			{#if !spotifyData.profileChecked}
+				<span class="text-muted-foreground text-xs" role="status">Checking account…</span>
+			{:else if !spotifyData.profile?.account}
+				<Button title="SSC couldn’t confirm your account. Your queue is paused." onclick={() => spotifyData.refresh()}>
+					Check account again
+				</Button>
+			{/if}
 		{/if}
 		<ProfileMenu />
 	</div>

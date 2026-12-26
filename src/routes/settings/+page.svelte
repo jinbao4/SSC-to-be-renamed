@@ -100,7 +100,7 @@
 		<section class={card}>
 			<SettingRow setting={{ preference: "autoAdvance", label: "Play next song", detail: "Continue through a playlist when the current song ends." }} />
 			<SettingRow setting={{ preference: "preload", label: "Prepare tracks in advance", detail: "Prepare songs when you point at or press them, and the next song in the last five seconds of playback." }} />
-			<SettingRow setting={{ preference: "keepSongs", label: "Keep played songs ready", detail: "Go back to a song from this session without loading it again. Uses more memory, and nothing is saved to this Mac." }} />
+			<SettingRow setting={{ preference: "keepPlayed", label: "Keep played songs ready", detail: "Go back to a song from this session without loading it again. Uses more memory, and nothing is saved to this Mac." }} />
 			<SettingRow setting={{ preference: "rememberQueue", label: "Remember my queue", detail: "Reopen paused at the last Spotify song and position on this Mac. Private sessions and local files stay out. Turning this off clears the saved queue." }} />
 		</section>
 		<h2 class="mt-7 mb-3 text-lg font-semibold">History</h2>

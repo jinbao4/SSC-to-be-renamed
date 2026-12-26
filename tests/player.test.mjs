@@ -10,7 +10,20 @@ function needKey(audio) {
 
 async function withPlayer(run) {
 	let audio, session, attempts = 0;
-	const counts = { sessions: 0, certificates: 0, licenses: 0, loads: 0, qualities: [], audio: () => audio };
+	const ramps = [];
+	const node = () => ({
+		connect(next) { return next; }, threshold: {}, ratio: {}, knee: {}, frequency: {},
+		gain: { cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime(v) { ramps.push(v); } },
+	});
+	class AudioContext {
+		createGain = node;
+		createBiquadFilter = node;
+		createDynamicsCompressor = node;
+		createMediaElementSource = node;
+		close() {}
+		resume() {}
+	}
+	const counts = { ramps, sessions: 0, certificates: 0, licenses: 0, loads: 0, qualities: [], audio: () => audio };
 	class AudioStub extends EventTarget {
 		constructor() { super(); audio = this; }
 		paused = true;
@@ -30,7 +43,7 @@ async function withPlayer(run) {
 		}
 	}
 	const { setTimeout } = globalThis;
-	const previous = new Map(["setTimeout", "window", "$state", "Audio", "HTMLMediaElement"].map(k => [k, globalThis[k]]));
+	const previous = new Map(["setTimeout", "window", "$state", "Audio", "AudioContext", "HTMLMediaElement"].map(k => [k, globalThis[k]]));
 	Object.assign(globalThis, {
 		$state: value => value,
 		// Skips wait half a second. Run that wait at once so the tests stay quick.
@@ -39,6 +52,7 @@ async function withPlayer(run) {
 			return setTimeout(done, ms === 500 ? 0 : ms, ...args);
 		},
 		Audio: AudioStub,
+		AudioContext,
 		HTMLMediaElement: { HAVE_FUTURE_DATA: 3 },
 		window: {
 			setInterval(callback) { counts.tick = callback; return 1; },
@@ -322,14 +336,15 @@ async function listenTo(counts, session) {
 	return { audio, session: session() };
 }
 
-async function withKeptSongs(run) {
+async function withKeptSongs(run, keep = true) {
 	const { preferences } = await import("../src/lib/preferences.svelte.ts");
-	preferences.values.keepSongs = true;
-	try { await withPlayer(run); } finally { preferences.values.keepSongs = false; }
+	const before = preferences.values.keepPlayed;
+	preferences.values.keepPlayed = keep;
+	try { await withPlayer(run); } finally { preferences.values.keepPlayed = before; }
 }
 
-test("each song is closed before the next one loads", () =>
-	withPlayer(async (player, audio, session, attempts, counts) => {
+test("with keeping turned off, each song is closed before the next one loads", () =>
+	withKeptSongs(async (player, audio, session, attempts, counts) => {
 		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
 		const first = await listenTo(counts, session);
 		let closed = false;
@@ -349,7 +364,7 @@ test("each song is closed before the next one loads", () =>
 		await player.step(-1);
 		const again = await listenTo(counts, session);
 		expect(again.session).not.toBe(first.session);
-	}));
+	}, false));
 
 test("going back to a song that played doesn't load it again", () =>
 	withKeptSongs(async (player, audio, session, attempts, counts) => {
@@ -595,6 +610,21 @@ test("a wait that Spotify gave is still kept", () =>
 		expect(attempts()).toBe(1);
 	}));
 
+test("an idle or parked selection never asks for a certificate or license", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await Bun.sleep(0);
+		needKey(audio);
+		player.enqueue({ uri: "queued" });
+		needKey(audio);
+		player.prepare({ uri: "hovered" });
+		await Bun.sleep(0);
+		expect(player.parked).toBe(true);
+		expect(counts.certificates).toBe(0);
+		expect(counts.sessions).toBe(0);
+		expect(counts.licenses).toBe(0);
+		expect(audio.paused).toBe(true);
+	}));
+
 test("signing out cancels a pending resume", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
 		const original = Date.now;
@@ -810,20 +840,7 @@ test("autoplay continues with the same artist and a private session leaves no lo
 test("local files crossfade without Spotify lookups, then streaming can resume", () =>
 	withPlayer(async (player, audio, session, attempts, counts) => {
 		const { preferences } = await import("../src/lib/preferences.svelte.ts");
-		const old = globalThis.AudioContext;
-		const ramps = [];
-		const node = () => ({
-			connect(next) { return next; }, threshold: {}, ratio: {}, knee: {}, frequency: {},
-			gain: { cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime(v) { ramps.push(v); } },
-		});
-		globalThis.AudioContext = class {
-			createGain = node;
-			createBiquadFilter = node;
-			createDynamicsCompressor = node;
-			createMediaElementSource = node;
-			close() {}
-			resume() {}
-		};
+		const { ramps } = counts;
 		try {
 			preferences.values.crossfade = true;
 			await player.playList("local", [{ uri: "blob:first" }, { uri: "blob:second" }]);
@@ -840,8 +857,6 @@ test("local files crossfade without Spotify lookups, then streaming can resume",
 			expect(local.paused).toBe(true);
 		} finally {
 			preferences.values.crossfade = false;
-			if (old === undefined) delete globalThis.AudioContext;
-			else globalThis.AudioContext = old;
 		}
 	}));
 
@@ -894,4 +909,280 @@ test("a late status reply cannot reverse an explicit sign-out", () =>
 		expect(player.signedIn).toBe(false);
 		expect(player.checkingSession).toBe(false);
 		expect(player.now).toBeNull();
+	}));
+
+test("a session ending during use parks the exact position and notifies once, with no background playback", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await Bun.sleep(0);
+		player.connectAccount("original");
+		await player.playList("mix", [{ uri: "A" }, { uri: "B" }], 1);
+		audio.readyState = 4;
+		audio.duration = 180;
+		audio.currentTime = 21;
+		audio.dispatchEvent(new Event("playing"));
+		audio.currentTime = 23.456;
+		const ipc = window.__TAURI_INTERNALS__;
+		const invoke = ipc.invoke;
+		let active = false;
+		const commands = [];
+		ipc.invoke = async (command, args) => {
+			commands.push(command);
+			if (command === "auth_status") return active;
+			return invoke(command, args);
+		};
+		counts.tick();
+		await Bun.sleep(0);
+		expect(player.error).toContain("Sign in again");
+		expect(player.sessionInterrupted).toBe(true);
+		expect(player.signedIn).toBe(false);
+		expect(player.parked).toBe(true);
+		expect(player.now.playing).toBe(false);
+		expect(player.positionMs).toBe(23456);
+		expect(player.index).toBe(1);
+		expect(audio.paused).toBe(true);
+		player.error = null;
+		for (let i = 0; i < 4; i++) {
+			counts.tick();
+			await Bun.sleep(0);
+		}
+		expect(player.error).toBeNull();
+		player.send({ action: "toggle" });
+		await player.step(-1);
+		expect(commands.every(cmd => cmd === "auth_status")).toBe(true);
+		active = true;
+		counts.tick();
+		await Bun.sleep(0);
+		expect(player.signedIn).toBe(true);
+		// A previously confirmed account must match before un-parking.
+		player.send({ action: "toggle" });
+		expect(attempts()).toBe(1);
+		player.connectAccount("original");
+		expect(player.sessionInterrupted).toBe(false);
+		expect(player.parked).toBe(true);
+		expect(player.playlistUri).toBe("mix");
+		expect(player.positionMs).toBe(23456);
+		expect(attempts()).toBe(1);
+		player.send({ action: "toggle" });
+		await Bun.sleep(0);
+		audio.dispatchEvent(new Event("loadedmetadata"));
+		expect(audio.currentTime).toBeCloseTo(23.456);
+		expect(attempts()).toBe(2);
+	}));
+
+test("an HTTP 401 invalidates once and a late status response cannot undo it", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await Bun.sleep(0);
+		player.connectAccount("first");
+		const ipc = window.__TAURI_INTERNALS__;
+		const invoke = ipc.invoke;
+		let resolveStatus;
+		let active = false;
+		let calls = 0;
+		ipc.invoke = async (command, args) => {
+			if (command === "auth_status") {
+				if (!calls++) return new Promise(resolve => { resolveStatus = resolve; });
+				return active;
+			}
+			if (command === "resolve_media") throw { kind: "session_ended", message: "expired" };
+			return invoke(command, args);
+		};
+		counts.tick();
+		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
+		resolveStatus(true);
+		await Bun.sleep(0);
+		expect(player.sessionInterrupted).toBe(true);
+		expect(player.signedIn).toBe(false);
+		expect(player.error).toContain("Sign in again");
+		expect(player.queue.items.length).toBe(2);
+		player.error = null;
+		counts.tick();
+		await Bun.sleep(0);
+		expect(player.error).toBeNull();
+		active = true;
+		counts.tick();
+		await Bun.sleep(0);
+		player.connectAccount("another");
+		expect(player.sessionInterrupted).toBe(false);
+		expect(player.now).toBeNull();
+		expect(player.queue.items.length).toBe(0);
+		expect(counts.licenses).toBe(0);
+	}));
+
+test("a lost session cancels an automatic retry without forgetting a pending seek", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await Bun.sleep(0);
+		await player.play({ uri: "limited" });
+		player.send({ action: "seek", value: 8400 });
+		const ipc = window.__TAURI_INTERNALS__;
+		const invoke = ipc.invoke;
+		ipc.invoke = (cmd, args) => cmd === "auth_status" ? Promise.resolve(false) : invoke(cmd, args);
+		counts.tick();
+		await Bun.sleep(0);
+		expect(player.autoResume).toBe(false);
+		expect(player.parked).toBe(true);
+		expect(player.positionMs).toBe(8400);
+		expect(attempts()).toBe(1);
+		player.signedOut();
+		expect(player.sessionInterrupted).toBe(false);
+		expect(player.now).toBeNull();
+		expect(player.queue.items.length).toBe(0);
+		expect(player.error).toBeNull();
+	}));
+
+test("a local crossfade never starts a remote track early or after session loss", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const { preferences } = await import("../src/lib/preferences.svelte.ts");
+		const before = preferences.values.crossfade;
+		try {
+			preferences.values.crossfade = true;
+			await Bun.sleep(0);
+			await player.playList("mixed", [{ uri: "blob:local" }, { uri: "online" }]);
+			const local = counts.audio();
+			Object.assign(local, { currentTime: 28, duration: 30, readyState: 4 });
+			local.dispatchEvent(new Event("timeupdate"));
+			await Bun.sleep(0);
+			expect(attempts()).toBe(0);
+			expect(counts.certificates).toBe(0);
+			expect(player.index).toBe(0);
+			const ipc = window.__TAURI_INTERNALS__;
+			const invoke = ipc.invoke;
+			ipc.invoke = (cmd, args) => cmd === "auth_status" ? Promise.resolve(false) : invoke(cmd, args);
+			counts.tick();
+			await Bun.sleep(0);
+			expect(local.paused).toBe(false);
+			expect(player.now.playing).toBe(true);
+			local.ended = true;
+			local.dispatchEvent(new Event("ended"));
+			await Bun.sleep(0);
+			expect(attempts()).toBe(0);
+			// The online song is next, but waits for the user to sign in.
+			expect(player.index).toBe(1);
+			expect(player.parked).toBe(true);
+		} finally { preferences.values.crossfade = before; }
+	}));
+
+test("a canceled selection ignores late events", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await player.play({ uri: "test" });
+		needKey(audio);
+		await Bun.sleep(0);
+		expect(counts.sessions).toBe(1);
+		player.send({ action: "toggle" });
+		expect(audio.paused).toBe(true);
+		session().dispatchEvent(Object.assign(new Event("webkitkeymessage"), { message: new Uint8Array([1]) }));
+		await Bun.sleep(0);
+		expect(counts.licenses).toBe(0);
+	}));
+
+const unlock = (counts, session) => {
+	const ipc = window.__TAURI_INTERNALS__;
+	const invoke = ipc.invoke;
+	ipc.invoke = async (command, args) => {
+		if (command !== "fairplay_license") return invoke(command, args);
+		counts.licenses++;
+		return [1];
+	};
+	return () => {
+		session().update = () => {};
+		session().dispatchEvent(Object.assign(new Event("webkitkeymessage"), { message: new Uint8Array([1]) }));
+		return Bun.sleep(0);
+	};
+};
+
+for (const late of ["before", "after"]) test(`pausing ${late} the key request never leaves a song stuck loading`, () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const answer = unlock(counts, session);
+		await player.play({ uri: "A" });
+		if (late === "after") {
+			needKey(audio);
+			await Bun.sleep(0);
+		}
+		player.send({ action: "toggle" });
+		if (late === "before") {
+			needKey(audio);
+			await Bun.sleep(0);
+		} else await answer();
+		expect(audio.paused).toBe(true);
+		expect(counts.licenses).toBe(0);
+		// Play loads it again, so WebKit asks again. That costs one license, not two.
+		const loads = counts.loads;
+		player.send({ action: "toggle" });
+		await Bun.sleep(0);
+		expect(counts.loads).toBeGreaterThan(loads);
+		expect(audio.paused).toBe(false);
+		needKey(audio);
+		await Bun.sleep(0);
+		await answer();
+		expect(counts.licenses).toBe(1);
+		expect(player.error).toBeNull();
+	}));
+
+test("a song that's already unlocked keeps playing when the session ends", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await Bun.sleep(0);
+		const answer = unlock(counts, session);
+		player.connectAccount("me");
+		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
+		needKey(audio);
+		await Bun.sleep(0);
+		await answer();
+		Object.assign(audio, { readyState: 4, duration: 180, currentTime: 60 });
+		audio.dispatchEvent(new Event("playing"));
+		const ipc = window.__TAURI_INTERNALS__;
+		const invoke = ipc.invoke;
+		let active = false;
+		ipc.invoke = async (command, args) => command === "auth_status" ? active : invoke(command, args);
+		counts.tick();
+		await Bun.sleep(0);
+		expect(player.signedIn).toBe(false);
+		expect(player.error).toContain("Sign in again");
+		expect(audio.paused).toBe(false);
+		expect(player.now.playing).toBe(true);
+		player.send({ action: "toggle" });
+		expect(audio.paused).toBe(true);
+		player.send({ action: "toggle" });
+		expect(audio.paused).toBe(false);
+		// At the end, the next song waits for the sign-in without asking Spotify.
+		const asked = attempts();
+		audio.ended = true;
+		audio.dispatchEvent(new Event("ended"));
+		await Bun.sleep(0);
+		expect(attempts()).toBe(asked);
+		expect(player.now.track.uri).toBe("B");
+		expect(player.parked).toBe(true);
+		active = true;
+		counts.tick();
+		await Bun.sleep(0);
+		player.connectAccount("me");
+		player.send({ action: "toggle" });
+		await Bun.sleep(0);
+		expect(player.parked).toBe(false);
+		expect(player.now.track.uri).toBe("B");
+		expect(player.error).toBeNull();
+	}));
+
+test("trying again during a suggested wait can unlock the song", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		const answer = unlock(counts, session);
+		const ipc = window.__TAURI_INTERNALS__;
+		const invoke = ipc.invoke;
+		let refuse = true;
+		ipc.invoke = async (command, args) => {
+			if (command === "fairplay_license" && refuse) {
+				throw { kind: "playback_limited", message: { seconds: 30, estimated: true } };
+			}
+			return invoke(command, args);
+		};
+		await player.play({ uri: "A" });
+		needKey(audio);
+		await Bun.sleep(0);
+		await answer();
+		expect(player.canTryNow).toBe(true);
+		refuse = false;
+		await player.tryNow();
+		needKey(audio);
+		await Bun.sleep(0);
+		await answer();
+		expect(counts.licenses).toBe(1);
+		expect(player.error).toBeNull();
 	}));
