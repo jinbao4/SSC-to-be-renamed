@@ -1,4 +1,6 @@
 <script lang="ts">
+	import AlbumLink from "$lib/components/AlbumLink.svelte";
+	import ArtistLinks from "$lib/components/ArtistLinks.svelte";
 	import QueueActions from "$lib/components/QueueActions.svelte";
 	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
 	import { page } from "$app/state";
@@ -105,25 +107,26 @@
 			<ol>
 				{#each tracks.slice(0, shown) as track, i}
 					<li class="hover:bg-accent flex items-center rounded-lg pr-1">
-						<button class="group flex min-w-0 flex-1 items-center gap-3 hover:bg-accent focus-visible:ring-ring/50 rounded-lg p-2 text-left text-sm transition-colors duration-200 outline-none focus-visible:ring-3"
-							aria-current={selectedIndex === i ? "true" : undefined}
-							aria-label={`${selectedIndex === i && playing ? "Pause" : "Play"} ${track.title} by ${track.artist}${track.explicit ? ", explicit" : ""}`}
-							{@attach prepareTrack(selectedIndex === i ? undefined : track)}
-							onclick={() => select(i)}>
-							<span class="text-muted-foreground grid w-6 place-items-center tabular-nums group-hover:hidden">
+						<div class="group relative flex min-w-0 flex-1 items-center gap-3 rounded-lg p-2 text-left text-sm">
+							<button class="focus-visible:ring-ring/50 absolute inset-0 rounded-lg outline-none focus-visible:ring-3"
+								aria-current={selectedIndex === i ? "true" : undefined}
+								aria-label={`${selectedIndex === i && playing ? "Pause" : "Play"} ${track.title} by ${track.artist}${track.explicit ? ", explicit" : ""}`}
+								{@attach prepareTrack(selectedIndex === i ? undefined : track)}
+								onclick={() => select(i)}></button>
+							<span class="text-muted-foreground pointer-events-none relative grid w-6 place-items-center tabular-nums group-hover:hidden">
 								{#if selectedIndex === i && playing}<Volume2 class="text-primary size-4" />{:else}{i + 1}{/if}
 							</span>
-							<span class="hidden w-6 place-items-center group-hover:grid">
+							<span class="pointer-events-none relative hidden w-6 place-items-center group-hover:grid">
 								{#if selectedIndex === i && playing}<Pause class="size-4" />{:else}<Play class="size-4" />{/if}
 							</span>
-							<Artwork src={track.artwork} class="size-10" />
-							<span class="min-w-0 flex-1">
+							<Artwork src={track.artwork} class="pointer-events-none size-10" />
+							<span class="pointer-events-none relative min-w-0 flex-1">
 								<span class="block truncate font-medium {selectedIndex === i ? 'text-primary' : ''}">{track.title}</span>
-								<span class="text-muted-foreground block truncate">{#if track.explicit}<ExplicitBadge />{/if}{track.artist}</span>
+								<span class="text-muted-foreground block truncate">{#if track.explicit}<ExplicitBadge />{/if}<ArtistLinks {track} /></span>
 							</span>
-							<span class="text-muted-foreground hidden w-1/3 truncate @xl:block">{track.album}</span>
-							<span class="text-muted-foreground w-10 text-right tabular-nums">{formatTime(track.durationMs)}</span>
-						</button>
+							<span class="text-muted-foreground pointer-events-none relative hidden w-1/3 truncate @xl:block"><AlbumLink {track} text={track.album} /></span>
+							<span class="text-muted-foreground pointer-events-none relative w-10 text-right tabular-nums">{formatTime(track.durationMs)}</span>
+						</div>
 						<QueueActions {track} />
 					</li>
 				{/each}
