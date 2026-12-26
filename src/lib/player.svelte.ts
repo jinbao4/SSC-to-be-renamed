@@ -5,6 +5,7 @@ import {
 	fairplayLicense,
 	nowPlaying,
 	resolveMedia,
+	resolveEpisode,
 	search,
 	toAppError,
 } from "./api";
@@ -15,6 +16,8 @@ import { recents } from "./recents.svelte";
 import { Queue } from "./queue";
 import { PlaybackMemory } from "./resume";
 import type { NowPlaying, Playlist, Track } from "./types";
+
+const episode = (uri?: string) => !!uri?.startsWith("spotify:episode:");
 
 interface WebKitMediaSession extends EventTarget {
 	update(data: Uint8Array): void;
@@ -106,7 +109,7 @@ class Player {
 	get #canContinue() {
 		const track = this.#queue.current?.track;
 		return preferences.values.autoplay && this.signedIn && !this.sessionInterrupted
-			&& !!track?.artist && !isLocal(track.uri);
+			&& !!track?.artist && !isLocal(track.uri) && !episode(track.uri);
 	}
 	get canPrevious() { return this.#queue.adjacent(-1, this.repeat) >= 0; }
 
@@ -305,7 +308,7 @@ class Player {
 			if (!this.signedIn) this.error = SESSION_NOTICE;
 			return true;
 		}
-		if (this.#estimated || this.autoResume || isLocal(track.uri) || this.#hasSong(track.uri) || Date.now() >= this.#retryAt) return false;
+		if (this.#estimated || this.autoResume || isLocal(track.uri) || episode(track.uri) || this.#hasSong(track.uri) || Date.now() >= this.#retryAt) return false;
 		if (!this.#failed && this.#track?.uri === track.uri && this.#audio?.src && !this.#audio.error) return false;
 		this.error = errorText({ kind: "playback_limited", message: {
 			seconds: Math.ceil((this.#retryAt - Date.now()) / 1000), estimated: false,
@@ -356,7 +359,7 @@ class Player {
 	prepare(track?: Track) {
 		if (this.sessionInterrupted || this.#estimated || Date.now() < this.#retryAt) return;
 		if (!preferences.values.preload || !track || !this.signedIn || this.#resolving || this.buffering) return;
-		if (isLocal(track.uri) || this.#track?.uri === track.uri || this.#hasSong(track.uri)) return;
+		if (isLocal(track.uri) || episode(track.uri) || this.#track?.uri === track.uri || this.#hasSong(track.uri)) return;
 		this.#lookup(track.uri);
 	}
 
@@ -405,7 +408,7 @@ class Player {
 			else this.#release(uri);
 		}
 		const keep = stream && current && current !== uri && stream === this.#audio
-			&& !isLocal(current) && !this.#failed && !this.sessionInterrupted && !stream.error
+			&& !isLocal(current) && !episode(current) && !this.#failed && !this.sessionInterrupted && !stream.error
 			&& stream.readyState > 0 && this.#sessions.size > 0 && (stream.currentTime > 0 || this.#playedStream);
 		if (keep) {
 			this.#listen(stream, false);
@@ -691,7 +694,7 @@ class Player {
 		const track = this.#queue.current.track;
 		const loaded = this.#track?.uri === track.uri && !this.#failed && !this.#parked
 			&& this.#audio?.src && !this.#audio.error;
-		if (!this.#estimated || loaded || isLocal(track.uri) || this.#hasSong(track.uri)) {
+		if (!this.#estimated || loaded || isLocal(track.uri) || episode(track.uri) || this.#hasSong(track.uri)) {
 			return this.#playCurrent(direction, undefined, 0, quick);
 		}
 
@@ -813,7 +816,7 @@ class Player {
 		if (!restoring) this.#automaticAttempts = 0;
 		// Picking a different song during the countdown replaces the pending
 		// selection. It must not make another request or inherit the old seek.
-		if (this.autoResume && !this.#estimated && Date.now() < this.#retryAt && !isLocal(track.uri) && !this.#hasSong(track.uri)) {
+		if (this.autoResume && !this.#estimated && Date.now() < this.#retryAt && !isLocal(track.uri) && !episode(track.uri) && !this.#hasSong(track.uri)) {
 			this.#track = track;
 			if (!restoring) this.positionMs = 0;
 			this.#publish(false);
@@ -874,6 +877,16 @@ class Player {
 				await new Promise((done) => setTimeout(done, SKIP_PAUSE_MS));
 				if (request !== this.#request) return;
 			}
+			if (episode(track.uri)) {
+				const url = await resolveEpisode(track);
+				if (request !== this.#request) return;
+				this.#resolving = false;
+				this.#audio.src = url;
+				this.#publish(false);
+				await this.#audio.play();
+				if (request === this.#request && !this.#failed) this.#played(track);
+				return;
+			}
 			const started = performance.now();
 			void this.#getCertificate();
 			const { result, prepared } = this.#lookup(track.uri);
@@ -905,7 +918,7 @@ class Player {
 			}
 		} catch (error) {
 			if (request !== this.#request) return;
-			const skip = this.#resolving && direction !== 0 && remaining > 0
+			const skip = this.#resolving && !episode(track.uri) && direction !== 0 && remaining > 0
 				&& (direction === 1 ? this.canNext : this.canPrevious)
 				&& toAppError(error).kind === "track_unavailable";
 			this.#resolving = false;
@@ -1057,7 +1070,9 @@ class Player {
 	#onAudioError = () => {
 		if (this.#resolving || (this.sessionInterrupted && this.#parked)) return;
 		const code = this.#audio?.error?.code;
-		if (code === 3 && this.#sessions.size && !this.positionMs) {
+		if (code && episode(this.#track?.uri)) {
+			this.#fail("The publisher’s audio couldn’t play. Open the episode in Spotify instead.");
+		} else if (code === 3 && this.#sessions.size && !this.positionMs) {
 			this.#fail("WebKit could not decode the protected audio during FairPlay startup (media error 3).");
 		} else if (code) {
 			this.#fail(`Audio playback failed (media error ${code}).`);
@@ -1079,7 +1094,7 @@ class Player {
 	}
 
 	async #onNeedKey(audio: WebKitAudio, event: WebKitNeedKeyEvent) {
-		if (this.#skipKey(audio)) return;
+		if (episode(this.#track?.uri) || this.#skipKey(audio)) return;
 		const source = this.#source;
 		try {
 			const init = new Uint8Array(event.initData);

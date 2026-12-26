@@ -88,3 +88,63 @@ test("only the last few playlists are kept", async () => {
 	playlistCache.clear();
 	expect(playlistCache.get("p11")).toBeUndefined();
 });
+
+test("Liked Songs loads on open, updates only after confirmation, and clears on sign-out", async () => {
+	const data = await fresh();
+	const { likedSongs } = await import("../src/lib/likedSongs.svelte.ts");
+	const uri = "spotify:collection:tracks";
+	const old = { uri: "spotify:track:old" }, added = { uri: "spotify:track:new" };
+	let reads = 0;
+	answers.playlist_tracks = async (args) => {
+		expect(args.uri).toBe(uri);
+		reads++;
+		return { playlist: { uri, name: "Liked Songs" }, tracks: [old] };
+	};
+	answers.daily_mixes = async () => [];
+	await data.refresh();
+	expect(reads).toBe(0);
+	await likedSongs.refresh();
+	expect(reads).toBe(1);
+	expect(likedSongs.has(old.uri)).toBe(true);
+	let finish;
+	answers.set_track_liked = (args) => {
+		expect(args).toEqual({ uri: added.uri, liked: true });
+		return new Promise((done) => { finish = done; });
+	};
+	const saving = likedSongs.change(added, true);
+	expect(await likedSongs.change(added, true)).toBe(false);
+	expect(likedSongs.has(added.uri)).toBe(false);
+	finish();
+	expect(await saving).toBe(true);
+	expect(likedSongs.detail.tracks).toEqual([added, old]);
+	answers.set_track_liked = async () => { throw new Error("offline"); };
+	await expect(likedSongs.change(old, false)).rejects.toThrow("offline");
+	expect(likedSongs.has(old.uri)).toBe(true);
+	expect(likedSongs.pending(old.uri)).toBe(false);
+	answers.set_track_liked = async (args) => expect(args).toEqual({ uri: old.uri, liked: false });
+	await likedSongs.change(old, false);
+	expect(likedSongs.detail.tracks).toEqual([added]);
+	expect(await likedSongs.change({ uri: "spotify:episode:x" }, true)).toBe(false);
+	data.clear();
+	expect(likedSongs.detail).toBeNull();
+	expect(likedSongs.has(added.uri)).toBe(false);
+});
+
+test("late Liked Songs responses cannot undo edits or repopulate a different account", async () => {
+	const data = await fresh();
+	const { likedSongs } = await import("../src/lib/likedSongs.svelte.ts");
+	let respond;
+	answers.playlist_tracks = () => new Promise((done) => { respond = done; });
+	answers.set_track_liked = async () => {};
+	const song = { uri: "spotify:track:abc" };
+	const first = likedSongs.refresh();
+	await likedSongs.change(song, true);
+	respond({ tracks: [] });
+	await first;
+	expect(likedSongs.detail.tracks).toEqual([song]);
+	const second = likedSongs.refresh();
+	data.clear();
+	respond({ tracks: [song] });
+	await second;
+	expect(likedSongs.detail).toBeNull();
+});

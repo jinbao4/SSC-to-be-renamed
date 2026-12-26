@@ -64,3 +64,21 @@ export type AppError = {
 	kind: "not_implemented" | "session_ended" | "invalid_input" | "track_unavailable" | "network" | "other";
 	message: string;
 } | { kind: "playback_limited"; message: { seconds: number; estimated: boolean } };
+
+export interface Podcast extends Link {
+	publisher: string;
+	description: string;
+	image: string | null;
+}
+
+export interface Episode extends Link {
+	image: string | null;
+	durationMs: number;
+	released: string;
+}
+
+export interface EpisodePage {
+	episodes: Episode[];
+	total: number | null;
+	nextOffset: number | null;
+}

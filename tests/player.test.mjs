@@ -68,6 +68,9 @@ async function withPlayer(run) {
 						case "now_playing": return null;
 						case "search":
 							return [{ uri: "seed", artist: "Artist" }, { uri: "new", artist: "Artist" }];
+						case "resolve_episode":
+							counts.episode = args;
+							return counts.resolvePodcast?.() ?? "http://127.0.0.1:1234/test/episode";
 						case "resolve_media":
 							counts.qualities.push(args.quality);
 							attempts++;
@@ -1378,4 +1381,41 @@ test("the system's media controls get the song, its cover and working buttons", 
 				else delete globalThis[name];
 			}
 		}
+	}));
+
+test("podcast playback uses only publisher audio, including after pausing and seeking", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await Bun.sleep(0);
+		const episode = { uri: "spotify:episode:abc", artist: "Studio", album: "Show", title: "Talk", durationMs: 300000 };
+		player.prepare(episode);
+		expect(counts.episode).toBeUndefined();
+		await player.playList("spotify:show:xyz", [episode]);
+		expect(counts.episode).toEqual({uri: episode.uri, show: "Show", publisher: "Studio", title: "Talk"});
+		expect(audio.src).toBe("http://127.0.0.1:1234/test/episode");
+		audio.readyState = 4;
+		audio.dispatchEvent(new Event("playing"));
+		expect(player.now.playing).toBe(true);
+		needKey(audio);
+		player.send({ action: "seek", value: 31000 });
+		expect(audio.currentTime).toBe(31);
+		player.send({ action: "toggle" });
+		expect(audio.paused).toBe(true);
+		player.send({ action: "toggle" });
+		expect(audio.paused).toBe(false);
+		expect(attempts()).toBe(0);
+		expect(counts.certificates).toBe(0);
+		expect(counts.sessions).toBe(0);
+		expect(counts.licenses).toBe(0);
+	}));
+
+test("an old podcast lookup cannot replace a newer selection", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		let finish;
+		counts.resolvePodcast = () => new Promise((done) => { finish = done; });
+		const pending = player.play({ uri: "spotify:episode:slow", title: "Slow" });
+		await player.play({ uri: "song" });
+		finish("old");
+		await pending;
+		expect(audio.src).toBe("mock.m3u8");
+		expect(player.now.track.uri).toBe("song");
 	}));

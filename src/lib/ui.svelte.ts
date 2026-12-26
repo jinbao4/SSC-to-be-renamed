@@ -41,6 +41,7 @@ class Ui {
 		this.#hidden = open;
 	}
 	query = $state("");
+	podcastSearch = $state(false);
 }
 
 export const ui = new Ui();

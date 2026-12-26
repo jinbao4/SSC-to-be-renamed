@@ -2,7 +2,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { isLocal } from "./localFiles.svelte";
 import type { Quality } from "./preferences.svelte";
-import type { AlbumDetail, AppError, ArtistDetail, Lyrics, NowPlaying, Playlist, Track } from "./types";
+import type { AlbumDetail, AppError, ArtistDetail, EpisodePage, Lyrics, NowPlaying, Playlist, Podcast, Track } from "./types";
 
 export const signIn = () => invoke<void>("sign_in");
 
@@ -28,13 +28,21 @@ export const fairplayLicense = (challenge: Uint8Array) =>
 	invoke<number[]>("fairplay_license", { challenge: Array.from(challenge) });
 
 export const getLyrics = ({ uri, title, artist, album, durationMs }: Track) =>
-	isLocal(uri) ? Promise.resolve(null) : invoke<Lyrics | null>("get_lyrics", { title, artist, album, durationMs });
+	isLocal(uri) || uri.startsWith("spotify:episode:") ? Promise.resolve(null) : invoke<Lyrics | null>("get_lyrics", { title, artist, album, durationMs });
 
 export const search = (query: string) => invoke<Track[]>("search", { query });
 
 export const playlistTracks = (uri: string) =>
 	invoke<{ playlist: Playlist; tracks: Track[] }>("playlist_tracks", { uri });
 export const library = () => invoke<Playlist[]>("library");
+
+export const setTrackLiked = (uri: string, liked: boolean) => invoke<void>("set_track_liked", { uri, liked });
+export const searchPodcasts = (query: string) => invoke<Podcast[]>("search_podcasts", { query });
+export const podcast = (uri: string) => invoke<Podcast>("podcast", { uri });
+export const podcastEpisodes = (uri: string, offset: number) => invoke<EpisodePage>("podcast_episodes", { uri, offset });
+export const resolveEpisode = ({ uri, album, artist, title }: Track) =>
+	invoke<string>("resolve_episode", { uri, show: album, publisher: artist, title });
+export const openEpisode = (uri: string) => invoke<void>("open_episode", { uri });
 
 export const recentlyPlayed = () => invoke<Track[]>("recently_played");
 

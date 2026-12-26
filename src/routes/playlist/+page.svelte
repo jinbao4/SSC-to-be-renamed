@@ -1,8 +1,11 @@
 <script lang="ts">
+	import LikeButton from "$lib/components/LikeButton.svelte";
 	import AlbumLink from "$lib/components/AlbumLink.svelte";
 	import ArtistLinks from "$lib/components/ArtistLinks.svelte";
 	import QueueActions from "$lib/components/QueueActions.svelte";
 	import ExplicitBadge from "$lib/components/ExplicitBadge.svelte";
+	import { LIKED_URI } from "$lib/collection";
+	import { likedSongs } from "$lib/likedSongs.svelte";
 	import { page } from "$app/state";
 	import Clock3 from "@lucide/svelte/icons/clock-3";
 	import Pause from "@lucide/svelte/icons/pause";
@@ -20,29 +23,37 @@
 	import type { Playlist, Track } from "$lib/types";
 
 	const uri = $derived(page.url.searchParams.get("uri") ?? "");
-	const current = $derived(!!uri && player.playlistUri === uri);
+	const collection = $derived(uri === LIKED_URI);
+	let loaded = $state.raw<{ playlist: Playlist; tracks: Track[] } | undefined>();
+	const detail = $derived(collection ? likedSongs.detail : loaded);
+	const playlist = $derived(detail?.playlist);
+	const tracks = $derived(detail?.tracks ?? []);
+	const likedIndex = $derived(collection ? tracks.findIndex((track) => track.uri === player.now?.track.uri) : -1);
+	const current = $derived(!!uri && player.playlistUri === uri && (!collection || likedIndex >= 0));
 	const playing = $derived(current && (player.now?.playing || player.buffering || player.autoResume));
-	let playlist = $state<Playlist | null>(null);
-	let tracks = $state.raw<Track[]>([]);
-	const selectedIndex = $derived(current && tracks[player.index]?.uri === player.now?.track.uri ? player.index : -1);
+	const selectedIndex = $derived(!current ? -1 : collection
+		? likedIndex
+		: tracks[player.index]?.uri === player.now?.track.uri ? player.index : -1);
 	let shown = $state(30);
 	let error = $state("");
 	let attempt = $state(0);
 
 	$effect(() => {
 		attempt;
-		const known = player.signedIn ? playlistCache.get(uri) : undefined;
-		playlist = known?.playlist ?? null;
-		tracks = known?.tracks ?? [];
+		const known = player.signedIn && !collection ? playlistCache.get(uri) : undefined;
+		loaded = known;
 		shown = 30;
 		error = "";
 		if (!player.signedIn) return;
 		let active = true;
+		if (collection) {
+			void likedSongs.refresh().catch((e) => { if (active) error = errorText(e); });
+			return () => { active = false; };
+		}
 		playlistTracks(uri).then((result) => {
 			if (!active) return;
 			playlistCache.set(uri, result);
-			playlist = result.playlist;
-			tracks = result.tracks;
+			loaded = result;
 		}).catch((e) => {
 			// What was loaded before is still worth showing.
 			if (active && !known) error = errorText(e);
@@ -54,7 +65,7 @@
 		if (current && (index === undefined || selectedIndex === index)) {
 			player.send({ action: "toggle" });
 		} else {
-			void player.playList(uri, tracks, index, playlist);
+			void player.playList(uri, tracks, index, playlist ?? null);
 		}
 	}
 </script>
@@ -102,7 +113,7 @@
 			</button>
 			<div class="text-muted-foreground mb-2 flex items-center gap-3 border-b px-2 pb-2 text-sm">
 				<span class="w-6 text-center">#</span><span class="flex-1">Title</span>
-				<span class="hidden w-1/3 @xl:block">Album</span><Clock3 class="mr-10 ml-5 size-4" aria-label="Duration" />
+				<span class="hidden w-1/3 @xl:block">Album</span><Clock3 class="mr-18 ml-5 size-4" aria-label="Duration" />
 			</div>
 			<ol>
 				{#each tracks.slice(0, shown) as track, i}
@@ -127,13 +138,14 @@
 							<span class="text-muted-foreground pointer-events-none relative hidden w-1/3 truncate @xl:block"><AlbumLink {track} text={track.album} /></span>
 							<span class="text-muted-foreground pointer-events-none relative w-10 text-right tabular-nums">{formatTime(track.durationMs)}</span>
 						</div>
+						<LikeButton {track} />
 						<QueueActions {track} />
 					</li>
 				{/each}
 				<MoreRows rows={tracks.length - shown} height={56} more={() => (shown += 40)} />
 			</ol>
 		{:else}
-			<p class="text-muted-foreground mt-6">No playable songs in this playlist.</p>
+			<p class="text-muted-foreground mt-6">{collection ? "No playable likes yet. Save a song to see it here." : "No playable songs in this playlist."}</p>
 		{/if}
 	</div>
 {/if}

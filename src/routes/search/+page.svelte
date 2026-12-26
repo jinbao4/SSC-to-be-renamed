@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PodcastSearch from "$lib/components/PodcastSearch.svelte";
+	import LikeButton from "$lib/components/LikeButton.svelte";
 	import AlbumLink from "$lib/components/AlbumLink.svelte";
 	import ArtistLinks from "$lib/components/ArtistLinks.svelte";
 	import QueueActions from "$lib/components/QueueActions.svelte";
@@ -46,7 +48,7 @@
 	$effect(() => {
 		const q = query.trim();
 		clearTimeout(timer);
-		if (!q) {
+		if (!q || ui.podcastSearch || !player.signedIn) {
 			seq++;
 			results = null;
 			error = null;
@@ -60,8 +62,19 @@
 
 <h1 class="text-3xl font-bold tracking-tight">Search</h1>
 
+<div class="mt-4 flex gap-2" role="group" aria-label="Search type">
+	{#each ["Songs", "Podcasts"] as kind}
+		<button
+			class="bg-accent aria-pressed:bg-foreground aria-pressed:text-background hover:bg-muted rounded-lg px-4 py-1.5 text-sm font-medium"
+			aria-pressed={ui.podcastSearch === (kind === "Podcasts")}
+			onclick={() => ui.podcastSearch = kind === "Podcasts"}>{kind}</button>
+	{/each}
+</div>
+
 {#if !player.signedIn}
 	<p class="text-muted-foreground mt-6 text-sm">Sign in to Spotify to search.</p>
+{:else if ui.podcastSearch}
+	<PodcastSearch query={query.trim()} />
 {:else if error}
 	<p role="alert" class="text-destructive mt-6 text-sm">{error}</p>
 {:else if !query.trim()}
@@ -91,10 +104,11 @@
 						<span class="block truncate font-medium {player.now?.track.uri === track.uri ? 'text-primary' : ''}">
 							{track.title}
 						</span>
-						<span class="text-muted-foreground block truncate">{#if track.explicit}<ExplicitBadge />{/if}<ArtistLinks {track} />{#if track.album} · <AlbumLink {track} text={track.album} />{/if}</span>
+						<span class="text-muted-foreground block truncate">{#if track.explicit}<ExplicitBadge />{/if}<ArtistLinks {track} />{#if track.album}{" · "}<AlbumLink {track} text={track.album} />{/if}</span>
 					</span>
 					<span class="text-muted-foreground pointer-events-none relative tabular-nums">{formatTime(track.durationMs)}</span>
 				</div>
+				<LikeButton {track} />
 				<QueueActions {track} />
 			</li>
 		{/each}
