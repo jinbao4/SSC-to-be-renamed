@@ -17,6 +17,8 @@ A standalone Spotify client built with Rust and Tauri and Svelte.
 
 - Plays Spotify songs on macOS
 - Playlists and Daily Mixes and search
+- Liked Songs that you can add to and remove from
+- Podcasts that have public audio
 - Synced lyrics that you can click to jump around the song
 - 100+ Spicetify themes
 - A glow that matches the album cover
@@ -26,8 +28,8 @@ A standalone Spotify client built with Rust and Tauri and Svelte.
 - [x] A real name
 - [x] Artist and album pages
 - [ ] A queue
-- [ ] Liked Songs
-- [ ] Podcasts
+- [x] Liked Songs
+- [x] Podcasts
 - [ ] Picking which device plays
 - [ ] A Windows version that plays music
 - [ ] A download so you don't have to build it yourself
@@ -62,6 +64,12 @@ It also gets things wrong sometimes. If something looks off then open an issue. 
 <summary>Do I need Spotify Premium?</summary>
 
 No. Marble is being built and tested on a free account.
+</details>
+
+<details>
+<summary>Where do podcasts come from?</summary>
+
+Marble finds the show in Apple's podcast list and plays the audio straight from whoever makes it. Your Spotify login is never sent to them. Some episodes only play in Spotify.
 </details>
 
 <details>
