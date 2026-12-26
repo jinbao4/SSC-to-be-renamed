@@ -61,20 +61,6 @@ function savedVolume() {
 // don't ask for one.
 const QUICK_SKIP_MS = 1000;
 const SKIP_PAUSE_MS = 500;
-// With "Keep played songs ready" on, songs that have played stay loaded until SSC
-// closes, so going back to one is quick and doesn't use another license. Otherwise
-// each song is closed before the next one loads. They're only ever in memory. The limit
-// stops a long session from filling it, and drops the oldest first.
-const KEEP_SONGS = 15;
-
-interface KeptSong {
-	uri: string;
-	audio: WebKitAudio;
-	sessions: Set<WebKitMediaSession>;
-	assets: Set<string>;
-	source: number;
-}
-
 const SESSION_NOTICE = "Your Spotify session ended. Sign in again to continue.";
 
 class Player {
@@ -212,8 +198,6 @@ class Player {
 	#request = 0;
 	#source = 0;
 	#sources = 0;
-	#kept: KeptSong[] = [];
-	#returned = false;
 	#sessions = new Set<WebKitMediaSession>();
 	#sessionAssets = new Set<string>();
 	#failed = $state(false);
@@ -275,7 +259,7 @@ class Player {
 		this.#waiting = this.#pausedByUser || this.#automaticAttempts >= 3 ? "paused" : "auto";
 		const message = this.#estimated ? (this.autoResume ? " SSC will also try again by itself." : "")
 			: this.autoResume ? " Playback will resume automatically." : " Press Play after the wait.";
-		this.#fail(errorText(error) + message, true);
+		this.#fail(errorText(error) + message);
 	}
 
 	#seekOnMetadata = () => {
@@ -286,9 +270,9 @@ class Player {
 		audio.currentTime = Number.isFinite(audio.duration) ? Math.min(seconds, audio.duration) : seconds;
 	};
 
-	// Local files and songs that are already loaded play without an account.
+	// Local files play without an account.
 	#needsSignIn(track: Track) {
-		return this.sessionInterrupted && !isLocal(track.uri) && !this.#isKept(track.uri);
+		return this.sessionInterrupted && !isLocal(track.uri);
 	}
 
 	#blocked(track: Track) {
@@ -296,7 +280,7 @@ class Player {
 			if (!this.signedIn) this.error = SESSION_NOTICE;
 			return true;
 		}
-		if (this.#estimated || this.autoResume || isLocal(track.uri) || this.#isKept(track.uri) || Date.now() >= this.#retryAt) return false;
+		if (this.#estimated || this.autoResume || isLocal(track.uri) || Date.now() >= this.#retryAt) return false;
 		if (!this.#failed && this.#track?.uri === track.uri && this.#audio?.src && !this.#audio.error) return false;
 		this.error = errorText({ kind: "playback_limited", message: {
 			seconds: Math.ceil((this.#retryAt - Date.now()) / 1000), estimated: false,
@@ -346,7 +330,7 @@ class Player {
 	prepare(track?: Track) {
 		if (this.sessionInterrupted || Date.now() < this.#retryAt) return;
 		if (!preferences.values.preload || !track || !this.signedIn || this.#resolving || this.buffering) return;
-		if (isLocal(track.uri) || this.#track?.uri === track.uri || this.#isKept(track.uri)) return;
+		if (isLocal(track.uri) || this.#track?.uri === track.uri) return;
 		this.#lookup(track.uri);
 	}
 
@@ -364,61 +348,6 @@ class Player {
 		});
 		this.#listen(audio, true);
 		return audio;
-	}
-
-	#isKept(uri: string) {
-		return this.#kept.some((song) => song.uri === uri && !song.audio.error);
-	}
-
-	#unload(song: KeptSong) {
-		for (const session of song.sessions) session.close();
-		song.audio.pause();
-		song.audio.removeAttribute("src");
-		song.audio.load();
-	}
-
-	// Set the current song aside if it has really played, and bring `uri` back if
-	// it was set aside earlier. Returns whether `uri` is loaded and ready to play.
-	#swap(uri: string) {
-		const back = this.#isKept(uri) ? this.#kept.find((song) => song.uri === uri) : undefined;
-		const audio = this.#stream;
-		const keeping = preferences.values.keepPlayed;
-		const played = keeping && audio && this.#audio === audio && this.#track && this.#track.uri !== uri && !this.#failed
-			&& !audio.error && audio.readyState > 0 && this.#sessions.size > 0
-			&& (audio.currentTime > 0 || this.#returned);
-		if (played) {
-			this.#listen(audio, false);
-			audio.pause();
-			this.#kept.push({
-				uri: this.#track!.uri, audio, sessions: this.#sessions, assets: this.#sessionAssets,
-				source: this.#source,
-			});
-			this.#sessions = new Set();
-			this.#sessionAssets = new Set();
-		}
-		this.#resetSessions();
-		const spare = this.#kept.filter((song) => song !== back && song.uri !== uri && !song.audio.error);
-		const keep = keeping ? spare.slice(-KEEP_SONGS) : [];
-		for (const song of this.#kept) if (song !== back && !keep.includes(song)) this.#unload(song);
-		this.#kept = keep;
-		if (back) {
-			if (audio && !played) {
-				this.#listen(audio, false);
-				audio.pause();
-				audio.removeAttribute("src");
-				audio.load();
-			}
-			this.#sessions = back.sessions;
-			this.#sessionAssets = back.assets;
-			this.#source = back.source;
-			this.#stream = back.audio;
-			this.#listen(back.audio, true);
-		} else if (played) {
-			this.#stream = this.#newStream();
-		}
-		this.#returned = Boolean(back);
-		if (back || played) this.#audio = this.#stream;
-		return Boolean(back);
 	}
 
 	#listen(audio: WebKitAudio, active: boolean) {
@@ -537,7 +466,6 @@ class Player {
 			this.#publish(false);
 		}
 		this.#resetSessions();
-		this.#returned = false;
 		this.#stream?.removeAttribute("src");
 		this.#stream?.load();
 	}
@@ -562,8 +490,6 @@ class Player {
 		this.#resolving = false;
 		this.#clearPrepared();
 		this.#resetSessions();
-		for (const song of this.#kept) this.#unload(song);
-		this.#kept = [];
 		this.#track = undefined;
 		this.#queue = new Queue();
 		this.#cleared = null;
@@ -751,7 +677,7 @@ class Player {
 		if (!restoring) this.#automaticAttempts = 0;
 		// Picking a different song during the countdown replaces the pending
 		// selection. It must not make another request or inherit the old seek.
-		if (this.autoResume && !this.#estimated && Date.now() < this.#retryAt && !isLocal(track.uri) && !this.#isKept(track.uri)) {
+		if (this.autoResume && !this.#estimated && Date.now() < this.#retryAt && !isLocal(track.uri)) {
 			this.#track = track;
 			if (!restoring) this.positionMs = 0;
 			this.#publish(false);
@@ -785,19 +711,11 @@ class Player {
 				return;
 			}
 			this.#closeLocal();
-			const kept = this.#swap(track.uri);
+			// Close this song before asking for the next one. If Spotify still sees one open,
+			// it refuses the next with a 429, so never keep a song loaded for later.
+			this.#resetSessions();
 			this.#failed = false;
 			this.applyAudioSettings();
-			if (kept) {
-				this.#track = track;
-				if (!restoring) this.positionMs = 0;
-				this.#audio.currentTime = this.positionMs / 1000;
-				this.#resolving = false;
-				this.#publish(false);
-				await this.#audio.play();
-				if (request === this.#request) this.#played(track);
-				return;
-			}
 			this.#audio.pause();
 			if (this.#audio.src || this.#audio.error) {
 				this.#audio.removeAttribute("src");
@@ -974,18 +892,10 @@ class Player {
 		this.#sessionAssets.clear();
 	}
 
-	#fail(message: string, refused = false) {
+	#fail(message: string) {
 		if (this.#failed) return;
 		this.#failed = true;
 		if (this.#track) this.#prepared.delete(this.#track.uri);
-		// A song kept from earlier can go stale. Load it again where it was, once,
-		// unless Spotify is refusing songs or the user has paused it.
-		if (this.#returned && !refused && !this.#pausedByUser) {
-			this.#returned = false;
-			this.#parked = true;
-			void this.#playCurrent();
-			return;
-		}
 		this.error = message;
 		this.#stopFade();
 		this.#audio?.pause();

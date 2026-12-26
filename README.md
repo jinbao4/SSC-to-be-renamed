@@ -79,7 +79,7 @@ No. You sign in on Spotify's own page inside the app.
 <details>
 <summary>Why did my song stop with a 429?</summary>
 
-Spotify limits how often songs can start. SSC suggests a wait, but you can press Play to try sooner.
+Spotify refused to start it. SSC suggests a wait, but you can press Play to try sooner.
 </details>
 
 <details>

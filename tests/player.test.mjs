@@ -336,15 +336,8 @@ async function listenTo(counts, session) {
 	return { audio, session: session() };
 }
 
-async function withKeptSongs(run, keep = true) {
-	const { preferences } = await import("../src/lib/preferences.svelte.ts");
-	const before = preferences.values.keepPlayed;
-	preferences.values.keepPlayed = keep;
-	try { await withPlayer(run); } finally { preferences.values.keepPlayed = before; }
-}
-
-test("with keeping turned off, each song is closed before the next one loads", () =>
-	withKeptSongs(async (player, audio, session, attempts, counts) => {
+test("each song is closed before the next one loads", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
 		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
 		const first = await listenTo(counts, session);
 		let closed = false;
@@ -364,92 +357,33 @@ test("with keeping turned off, each song is closed before the next one loads", (
 		await player.step(-1);
 		const again = await listenTo(counts, session);
 		expect(again.session).not.toBe(first.session);
-	}, false));
-
-test("going back to a song that played doesn't load it again", () =>
-	withKeptSongs(async (player, audio, session, attempts, counts) => {
-		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
-		const first = await listenTo(counts, session);
-		let closed = 0;
-		first.session.close = () => closed++;
-		await player.step(1);
-		expect(first.audio.paused).toBe(true);
-		const second = await listenTo(counts, session);
-		expect(second.audio).not.toBe(first.audio);
-		expect(player.now.playing).toBe(true);
-		// The song that was set aside can't change what's shown.
-		first.audio.dispatchEvent(new Event("ended"));
-		expect(player.now.track.uri).toBe("B");
-		const sessions = counts.sessions;
-		await player.step(-1);
-		await player.step(1);
-		await player.step(-1);
-		expect(player.now.track.uri).toBe("A");
-		expect(player.now.playing).toBe(true);
-		expect(player.positionMs).toBe(0);
-		expect(first.audio.paused).toBe(false);
-		expect(second.audio.paused).toBe(true);
-		expect([attempts(), counts.sessions, closed]).toEqual([2, sessions, 0]);
-		player.signedOut();
-		expect(closed).toBe(1);
-		expect(first.audio.paused).toBe(true);
 	}));
 
-test("songs stay loaded all session, up to a limit", () =>
-	withKeptSongs(async (player, audio, session, attempts, counts) => {
-		await player.playList("mix", Array.from({ length: 17 }, (_, i) => ({ uri: `S${i}` })));
-		const songs = [await listenTo(counts, session)];
-		let closed = 0;
-		songs[0].session.close = () => closed++;
-		for (let i = 0; i < 16; i++) {
-			await player.step(1);
-			songs.push(await listenTo(counts, session));
+test("only one song is ever open, however many are played", () =>
+	withPlayer(async (player, audio, session, attempts, counts) => {
+		await player.playList("mix", Array.from({ length: 6 }, (_, i) => ({ uri: `S${i}` })));
+		const ipc = window.__TAURI_INTERNALS__;
+		const invoke = ipc.invoke;
+		const open = new Set();
+		const most = [];
+		ipc.invoke = (command, args) => {
+			// Nothing is left open when the next song is asked for.
+			if (command === "resolve_media") most.push(open.size);
+			return invoke(command, args);
+		};
+		const listen = async () => {
+			const song = await listenTo(counts, session);
+			open.add(song.session);
+			song.session.close = () => open.delete(song.session);
+		};
+		await listen();
+		for (const at of [1, 2, 0, 5, 1]) {
+			await player.jumpTo(at);
+			await listen();
 		}
-		expect(closed).toBe(1);
-		expect(attempts()).toBe(17);
-		for (const at of [1, 9, 4, 16]) await player.jumpTo(at);
-		expect(attempts()).toBe(17);
-		await player.jumpTo(0);
-		expect(attempts()).toBe(18);
-	}));
-
-test("a kept song that has gone stale loads again where it was", () =>
-	withKeptSongs(async (player, audio, session, attempts, counts) => {
-		await player.playList("mix", [{ uri: "A" }, { uri: "B" }]);
-		const first = await listenTo(counts, session);
-		await player.step(1);
-		await listenTo(counts, session);
-		await player.step(-1);
-		expect(attempts()).toBe(2);
-		first.audio.currentTime = 30;
-		first.audio.dispatchEvent(new Event("timeupdate"));
-		first.audio.error = { code: 2 };
-		first.audio.dispatchEvent(new Event("error"));
-		await Bun.sleep(0);
-		expect(attempts()).toBe(3);
-		expect(player.error).toBeNull();
-		expect(player.now.track.uri).toBe("A");
-		expect(player.positionMs).toBe(30_000);
-		// Only once. A song that fails again says so.
-		first.audio.error = { code: 2 };
-		first.audio.dispatchEvent(new Event("error"));
-		await Bun.sleep(0);
-		expect(attempts()).toBe(3);
-		expect(player.error).toContain("media error 2");
-	}));
-
-test("a loaded song still plays during a 429 wait", () =>
-	withKeptSongs(async (player, audio, session, attempts, counts) => {
-		await player.playList("mix", [{ uri: "A" }, { uri: "limited" }]);
-		const first = await listenTo(counts, session);
-		await player.step(1);
-		expect(player.autoResume).toBe(true);
-		await player.step(-1);
-		expect(player.now.track.uri).toBe("A");
-		expect(player.autoResume).toBe(false);
-		expect(player.error).toBeNull();
-		expect(first.audio.paused).toBe(false);
-		expect(attempts()).toBe(2);
+		expect(most).toEqual([0, 0, 0, 0, 0].slice(0, most.length));
+		expect(most.length).toBeGreaterThan(2);
+		expect(open.size).toBe(1);
 	}));
 
 test("the queue comes back paused after a restart, for the same account only", async () => {
